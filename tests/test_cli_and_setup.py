@@ -536,6 +536,21 @@ def test_admission_gate1_employee_sweep_is_rejected(monkeypatch, tmp_path: Path)
     assert any("below the 20% floor" in reason for reason in res["reasons"])
 
 
+def test_admission_gate1_sampling_failure_is_caution_with_reason(monkeypatch, tmp_path: Path) -> None:
+    def fake(*args: str):
+        if args[1] == "graphql":
+            if "hasPullRequestsEnabled" in " ".join(args):
+                return {"data": {"repository": _repo_info()}}
+            raise RuntimeError("search unavailable")
+        raise AssertionError(f"unexpected gh call: {args!r}")
+
+    monkeypatch.setattr(collide, "_gh_json", fake)
+    res = collide.check_admission("owner/repo", runs_dir=tmp_path)
+    assert res["verdict"] == "CAUTION"
+    assert res["gate1"]["checked"] is False
+    assert any("could not be sampled" in reason for reason in res["reasons"])
+
+
 def test_admission_gate1_open_repo_passes_with_ratio_and_median(monkeypatch, tmp_path: Path) -> None:
     nodes = [_pr(i, "maintainer") for i in range(1, 7)]
     nodes += [_pr(i, f"outsider-{i}") for i in range(7, 11)]

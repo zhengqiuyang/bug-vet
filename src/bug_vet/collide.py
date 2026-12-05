@@ -316,20 +316,20 @@ def check_admission(
         gate0_reasons.extend(hard)
 
     gate1: dict = {"checked": False}
+    gate1_reasons: list[str] = []
     if gate0_reasons:
         verdict = "REJECTED"
-        reasons = list(gate0_reasons)
     else:
         try:
             nodes = _gate1_sample(repo, days=days)
         except RuntimeError as exc:
             gate1 = {"checked": False, "error": str(exc)}
             verdict = "CAUTION"
-            reasons = [*caution_reasons, f"Gate 1 could not be sampled: {exc}"]
+            gate1_reasons = [*caution_reasons, f"Gate 1 could not be sampled: {exc}"]
         else:
             gate1 = {"checked": True, **_gate1_metrics(repo, nodes, days=days)}
-            verdict, reasons = _gate1_verdict(gate1, caution_reasons)
-    gate1["reasons"] = reasons if gate1.get("checked") else []
+            verdict, gate1_reasons = _gate1_verdict(gate1, caution_reasons)
+    gate1["reasons"] = gate1_reasons
 
     run_name = name or repo.replace("/", "__")
     out_dir = ensure_run(run_name, runs_dir=runs_dir)
@@ -341,7 +341,7 @@ def check_admission(
         "gate0": gate0,
         "gate0_reasons": gate0_reasons,
         "gate1": gate1,
-        "reasons": [*gate0_reasons, *(gate1.get("reasons") or [])],
+        "reasons": [*gate0_reasons, *gate1_reasons],
     }
     artifact = out_dir / "admission-results.json"
     artifact.write_text(json.dumps(record, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
