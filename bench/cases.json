@@ -1,7 +1,7 @@
 [
   {
     "id": "instructor-null-image-data",
-    "repo": "D:\\projects\\instructor",
+    "repo": "instructor",
     "fix_ref": "6187364d",
     "parent_ref": "6187364d^",
     "paths": ["instructor/v2/providers"],
@@ -13,7 +13,7 @@
   },
   {
     "id": "litellm-cohere-env-asymmetry",
-    "repo": "D:\\projects\\litellm",
+    "repo": "litellm",
     "fix_ref": "0a20908c1f",
     "parent_ref": "0a20908c1f^",
     "paths": ["litellm/main.py", "litellm/rerank_api/main.py", "litellm/llms/cohere"],
@@ -25,7 +25,7 @@
   },
   {
     "id": "pragent-provider-line-counts",
-    "repo": "D:\\projects\\pra",
+    "repo": "pra",
     "fix_ref": "ba4a8b8",
     "parent_ref": "ba4a8b8^",
     "paths": ["pr_agent/git_providers"],
@@ -41,7 +41,7 @@
   },
   {
     "id": "pragent-fence-strip",
-    "repo": "D:\\projects\\pra",
+    "repo": "pra",
     "fix_ref": "b040dd5",
     "parent_ref": "b040dd5^",
     "paths": ["pr_agent/tools"],
@@ -55,7 +55,7 @@
   },
   {
     "id": "headroom-sse-separators",
-    "repo": "D:\\projects\\headroom",
+    "repo": "headroom",
     "fix_ref": "85ca7815",
     "parent_ref": "85ca7815^",
     "paths": ["headroom/proxy"],
@@ -66,7 +66,7 @@
   },
   {
     "id": "deeptutor-footnote-markers",
-    "repo": "D:\\projects\\DeepTutor",
+    "repo": "DeepTutor",
     "fix_ref": "bfd860c",
     "parent_ref": "bfd860c^",
     "paths": ["deeptutor/services/memory"],
@@ -78,7 +78,7 @@
   },
   {
     "id": "haystack-pipeline-non-mapping",
-    "repo": "D:\\projects\\haystack",
+    "repo": "haystack",
     "fix_ref": "baa75f2",
     "parent_ref": "baa75f2^",
     "paths": ["haystack/core/pipeline"],
@@ -90,7 +90,7 @@
   },
   {
     "id": "haystack-splitter-bounds",
-    "repo": "D:\\projects\\haystack",
+    "repo": "haystack",
     "fix_ref": "564c667",
     "parent_ref": "564c667^",
     "paths": ["haystack/components/preprocessors"],
@@ -102,7 +102,7 @@
   },
   {
     "id": "mujoco-rollout-sequence",
-    "repo": "D:\\projects\\mujoco",
+    "repo": "mujoco",
     "fix_ref": "e04770b7",
     "parent_ref": "e04770b7^",
     "paths": ["python/mujoco"],
@@ -114,7 +114,7 @@
   },
   {
     "id": "ha-omada-missing-key",
-    "repo": "D:\\projects\\home-assistant-core",
+    "repo": "home-assistant-core",
     "fix_ref": "3ad265d94e0",
     "parent_ref": "3ad265d94e0^",
     "paths": ["homeassistant/components/tplink_omada"],
@@ -126,7 +126,7 @@
   },
   {
     "id": "headroom-ws-reregister",
-    "repo": "D:\\projects\\headroom",
+    "repo": "headroom",
     "fix_ref": "6fdd8f82",
     "parent_ref": "6fdd8f82^",
     "paths": ["headroom/proxy"],
@@ -138,7 +138,7 @@
   },
   {
     "id": "testsprite-testlist-junit",
-    "repo": "D:\\projects\\testsprite-cli",
+    "repo": "testsprite-cli",
     "fix_ref": "7661422",
     "parent_ref": "7661422^",
     "paths": ["src/commands"],
@@ -147,5 +147,69 @@
       "symbol": "validateTestlistRunOptions"
     },
     "why": "testlist.ts hand-rolls JUnit report checks instead of calling shared assertJUnitReportOptions used by sibling command."
+  },
+  {
+    "id": "lightrag-path-nul",
+    "repo": "LightRAG",
+    "fix_ref": "d546b82e9",
+    "parent_ref": "d546b82e9^",
+    "paths": ["lightrag/utils.py"],
+    "target": {
+      "files": ["lightrag/utils.py"],
+      "symbol": "validate_file_path_security"
+    },
+    "why": "validate_file_path_security rejects '..' and confines via is_relative_to but never rejects an embedded NUL; Path/open() then raises or truncates the name."
+  },
+  {
+    "id": "openjarvis-skill-path-escape",
+    "repo": "OpenJarvis-skillpath",
+    "fix_ref": "54c61dc",
+    "parent_ref": "54c61dc^",
+    "paths": ["src/openjarvis/tools/skill_manage.py"],
+    "target": {
+      "files": ["src/openjarvis/tools/skill_manage.py"],
+      "symbol": "_create"
+    },
+    "why": "SkillManageTool joins the user-supplied skill name onto the skills directory with no separator, traversal, or confinement check."
+  },
+  {
+    "id": "dsh-market-cross-origin-headers",
+    "repo": "dsh-market",
+    "fix_ref": "faaf4d6",
+    "parent_ref": "faaf4d6^",
+    "paths": ["src/catalogs.ts"],
+    "target": {
+      "files": ["src/catalogs.ts"],
+      "symbol": "readSource"
+    },
+    "why": "Catalog fetches pass custom headers to a redirect-following fetch; a cross-origin Location receives the catalog's auth headers."
+  },
+  {
+    "id": "chrome-devtools-wsheaders-log",
+    "repo": "chrome-devtools-mcp-wsheaders",
+    "fix_ref": "92899aa",
+    "parent_ref": "92899aa^",
+    "paths": ["src/utils/logger.ts"],
+    "target": {
+      "files": ["src/utils/logger.ts"],
+      "symbol": "redactConnectOptionsForLogging"
+    },
+    "why": "redactConnectOptionsForLogging redacts top-level headers but spreads wsOptions through, so wsOptions.headers reach connection logs unredacted."
+  },
+  {
+    "id": "litellm-hf-api-base-compensated",
+    "repo": "litellm",
+    "fix_ref": "65fcfee500c89704417e328afb36024e678cac8c",
+    "parent_ref": "65fcfee500c89704417e328afb36024e678cac8c",
+    "paths": [
+      "litellm/main.py",
+      "litellm/llms/huggingface/embedding/handler.py"
+    ],
+    "target": {
+      "files": ["litellm/main.py"],
+      "symbol": "embedding"
+    },
+    "expect": "falsified",
+    "why": "Negative control: the embedding dispatch arm looks env-asymmetric for HUGGINGFACE_API_BASE, but the huggingface embedding handler resolves it in setup; the falsifier must drop the candidate instead of reporting it."
   }
 ]

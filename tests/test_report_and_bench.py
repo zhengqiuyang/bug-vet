@@ -139,7 +139,7 @@ def test_contractbench_materialize_and_eval_on_synthetic_git_repo(tmp_path: Path
             [
                 {
                     "id": "synthetic-deser",
-                    "repo": str(repo),
+                    "repo": "mini_repo",
                     "fix_ref": fix_sha,
                     "parent_ref": parent_sha,
                     "paths": ["pkg"],
@@ -158,11 +158,44 @@ def test_contractbench_materialize_and_eval_on_synthetic_git_repo(tmp_path: Path
         cache_dir=tmp_path / "cache",
         json_out=out_json,
         markdown_out=out_md,
+        repos_root=tmp_path,
     )
     assert res["summary"]["recall_at_5_count"] == 1
     assert res["summary"]["post_fix_cleared_count"] == 1
+    assert res["summary"]["skipped_count"] == 0
     assert out_json.exists()
     assert "HIT" in out_md.read_text(encoding="utf-8")
+
+
+def test_bench_skips_missing_repo_and_resolves_slug(tmp_path: Path) -> None:
+    cases_path = tmp_path / "cases.json"
+    cases_path.write_text(
+        json.dumps(
+            [
+                {
+                    "id": "missing-repo",
+                    "repo": "owner/absent-repo",
+                    "fix_ref": "deadbeef",
+                    "paths": [],
+                    "target": {"files": ["x.py"]},
+                    "why": "should be skipped",
+                }
+            ]
+        ),
+        encoding="utf-8",
+    )
+    out_md = tmp_path / "BENCH.md"
+    res = bench.run_benchmark(
+        cases_path,
+        cache_dir=tmp_path / "cache",
+        markdown_out=out_md,
+        repos_root=tmp_path,
+    )
+    assert res["summary"]["total_cases"] == 0
+    assert res["summary"]["skipped_count"] == 1
+    assert res["cases"][0]["status"] == "SKIPPED"
+    assert "SKIPPED" in out_md.read_text(encoding="utf-8")
+    assert bench.resolve_repo("owner/absent-repo", tmp_path) is None
 
 
 def test_report_sarif_suppresses_settled_candidates(tmp_path: Path) -> None:

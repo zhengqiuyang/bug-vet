@@ -1,13 +1,17 @@
 {
   "top_k": 5,
   "summary": {
-    "total_cases": 12,
-    "recall_at_5_count": 10,
-    "recall_at_5_pct": 83.3,
-    "top_1_count": 7,
-    "structural_hit_count": 11,
-    "post_fix_cleared_count": 11,
-    "total_falsified_filtered": 0
+    "total_cases": 16,
+    "cases_evaluated": 17,
+    "skipped_count": 0,
+    "recall_at_5_count": 15,
+    "recall_at_5_pct": 93.8,
+    "top_1_count": 12,
+    "structural_hit_count": 15,
+    "post_fix_cleared_count": 15,
+    "total_falsified_filtered": 1,
+    "negative_control_count": 1,
+    "negative_control_cleared": 1
   },
   "cases": [
     {
@@ -16,6 +20,8 @@
       "fix_ref": "6187364d",
       "parent_ref": "6187364d^",
       "why": "image_to_anthropic emits {\"data\": null} for non-http(s) inputs without raising, unlike sibling image_to_* encoders.",
+      "status": "evaluated",
+      "expect": "hit",
       "pre_fix": {
         "total_candidates": 2,
         "falsified_filtered": 0,
@@ -66,6 +72,8 @@
       "fix_ref": "0a20908c1f",
       "parent_ref": "0a20908c1f^",
       "why": "The cohere embedding dispatch arm reads COHERE_API_KEY and passes api_base without reading COHERE_API_BASE.",
+      "status": "evaluated",
+      "expect": "hit",
       "pre_fix": {
         "total_candidates": 6,
         "falsified_filtered": 0,
@@ -111,13 +119,15 @@
       "fix_ref": "ba4a8b8",
       "parent_ref": "ba4a8b8^",
       "why": "Gerrit, CodeCommit, and LocalGit providers omit num_plus_lines/num_minus_lines on FilePatchInfo, unlike GitHub/GitLab siblings.",
+      "status": "evaluated",
+      "expect": "hit",
       "pre_fix": {
-        "total_candidates": 22,
+        "total_candidates": 13,
         "falsified_filtered": 0,
         "target_hits": 3,
         "has_structural_hit": true,
-        "rank_of_first_hit": 8,
-        "recall_at_5": false,
+        "rank_of_first_hit": 2,
+        "recall_at_5": true,
         "firing_oracles": [
           "siblings"
         ],
@@ -150,7 +160,7 @@
         }
       },
       "post_fix": {
-        "total_candidates": 19,
+        "total_candidates": 10,
         "falsified_filtered": 0,
         "cleared_signatures": 3,
         "remaining_signatures": 0,
@@ -165,12 +175,14 @@
       "fix_ref": "b040dd5",
       "parent_ref": "b040dd5^",
       "why": "Naive .strip('`') and triple-backtick regex stripping mangle inline trailing backticks and nested 4-backtick fences.",
+      "status": "evaluated",
+      "expect": "hit",
       "pre_fix": {
-        "total_candidates": 11,
+        "total_candidates": 9,
         "falsified_filtered": 0,
         "target_hits": 5,
         "has_structural_hit": true,
-        "rank_of_first_hit": 2,
+        "rank_of_first_hit": 1,
         "recall_at_5": true,
         "firing_oracles": [
           "claims",
@@ -193,7 +205,7 @@
         }
       },
       "post_fix": {
-        "total_candidates": 8,
+        "total_candidates": 6,
         "falsified_filtered": 0,
         "cleared_signatures": 2,
         "remaining_signatures": 0,
@@ -208,8 +220,10 @@
       "fix_ref": "85ca7815",
       "parent_ref": "85ca7815^",
       "why": "SSE_EVENT_TERMINATORS supports LF/CRLF pairs while omitting CR-only (\\r\\r) and mixed line-ending pairs.",
+      "status": "evaluated",
+      "expect": "hit",
       "pre_fix": {
-        "total_candidates": 85,
+        "total_candidates": 102,
         "falsified_filtered": 0,
         "target_hits": 1,
         "has_structural_hit": true,
@@ -238,7 +252,7 @@
         }
       },
       "post_fix": {
-        "total_candidates": 84,
+        "total_candidates": 101,
         "falsified_filtered": 0,
         "cleared_signatures": 1,
         "remaining_signatures": 0,
@@ -253,6 +267,8 @@
       "fix_ref": "bfd860c",
       "parent_ref": "bfd860c^",
       "why": "Memory document parser matches [^N] footnote markers without escape handling, corrupting literal [^1] text on round-trip.",
+      "status": "evaluated",
+      "expect": "hit",
       "pre_fix": {
         "total_candidates": 22,
         "falsified_filtered": 0,
@@ -295,6 +311,8 @@
       "fix_ref": "baa75f2",
       "parent_ref": "baa75f2^",
       "why": "_from_dict_impl calls .get('components', {}).items(), raising AttributeError on non-mapping values instead of DeserializationError.",
+      "status": "evaluated",
+      "expect": "hit",
       "pre_fix": {
         "total_candidates": 24,
         "falsified_filtered": 0,
@@ -338,12 +356,14 @@
       "fix_ref": "564c667",
       "parent_ref": "564c667^",
       "why": "DocumentSplitter promises split_length as maximum units per split, but sentence overlap exceeds split_length.",
+      "status": "evaluated",
+      "expect": "hit",
       "pre_fix": {
-        "total_candidates": 22,
+        "total_candidates": 25,
         "falsified_filtered": 0,
         "target_hits": 6,
         "has_structural_hit": false,
-        "rank_of_first_hit": 6,
+        "rank_of_first_hit": 7,
         "recall_at_5": false,
         "firing_oracles": [
           "claims"
@@ -365,7 +385,7 @@
         }
       },
       "post_fix": {
-        "total_candidates": 22,
+        "total_candidates": 25,
         "falsified_filtered": 0,
         "cleared_signatures": 0,
         "remaining_signatures": 5,
@@ -380,6 +400,8 @@
       "fix_ref": "e04770b7",
       "parent_ref": "e04770b7^",
       "why": "rollout() annotates data as Sequence[MjData] while checking isinstance(data, list), misclassifying tuples.",
+      "status": "evaluated",
+      "expect": "hit",
       "pre_fix": {
         "total_candidates": 18,
         "falsified_filtered": 0,
@@ -421,6 +443,8 @@
       "fix_ref": "3ad265d94e0",
       "parent_ref": "3ad265d94e0^",
       "why": "OmadaDeviceSensor/PortSensor index self.coordinator.data[key] directly without guarding disappearing snapshot keys.",
+      "status": "evaluated",
+      "expect": "hit",
       "pre_fix": {
         "total_candidates": 6,
         "falsified_filtered": 0,
@@ -462,8 +486,10 @@
       "fix_ref": "6fdd8f82",
       "parent_ref": "6fdd8f82^",
       "why": "WebSocketSessionRegistry.register() clears relay_tasks when the exact same handle object re-registers.",
+      "status": "evaluated",
+      "expect": "hit",
       "pre_fix": {
-        "total_candidates": 85,
+        "total_candidates": 102,
         "falsified_filtered": 0,
         "target_hits": 4,
         "has_structural_hit": true,
@@ -490,7 +516,7 @@
         }
       },
       "post_fix": {
-        "total_candidates": 84,
+        "total_candidates": 101,
         "falsified_filtered": 0,
         "cleared_signatures": 1,
         "remaining_signatures": 0,
@@ -505,8 +531,10 @@
       "fix_ref": "7661422",
       "parent_ref": "7661422^",
       "why": "testlist.ts hand-rolls JUnit report checks instead of calling shared assertJUnitReportOptions used by sibling command.",
+      "status": "evaluated",
+      "expect": "hit",
       "pre_fix": {
-        "total_candidates": 1,
+        "total_candidates": 2,
         "falsified_filtered": 0,
         "target_hits": 1,
         "has_structural_hit": true,
@@ -535,6 +563,48 @@
         }
       },
       "post_fix": {
+        "total_candidates": 1,
+        "falsified_filtered": 0,
+        "cleared_signatures": 1,
+        "remaining_signatures": 0,
+        "same_rule_hits": 0,
+        "cleared": true,
+        "fully_cleared": true
+      }
+    },
+    {
+      "id": "lightrag-path-nul",
+      "repo": "LightRAG",
+      "fix_ref": "d546b82e9",
+      "parent_ref": "d546b82e9^",
+      "why": "validate_file_path_security rejects '..' and confines via is_relative_to but never rejects an embedded NUL; Path/open() then raises or truncates the name.",
+      "status": "evaluated",
+      "expect": "hit",
+      "pre_fix": {
+        "total_candidates": 1,
+        "falsified_filtered": 0,
+        "target_hits": 1,
+        "has_structural_hit": true,
+        "rank_of_first_hit": 1,
+        "recall_at_5": true,
+        "firing_oracles": [
+          "security_io"
+        ],
+        "top_hit": {
+          "oracle": "security_io",
+          "family": "security-boundaries",
+          "file": "lightrag/utils.py",
+          "line": 276,
+          "symbol": "validate_file_path_security",
+          "detail": "validate_file_path_security validates traversal/confinement but never rejects embedded NUL (\\x00) in the path; a Python string with NUL reaches open()/Path()",
+          "confidence": "high",
+          "evidence": {
+            "rule": "path-nul-bypass"
+          },
+          "playbook_id": "security-boundaries"
+        }
+      },
+      "post_fix": {
         "total_candidates": 0,
         "falsified_filtered": 0,
         "cleared_signatures": 1,
@@ -542,6 +612,180 @@
         "same_rule_hits": 0,
         "cleared": true,
         "fully_cleared": true
+      }
+    },
+    {
+      "id": "openjarvis-skill-path-escape",
+      "repo": "OpenJarvis-skillpath",
+      "fix_ref": "54c61dc",
+      "parent_ref": "54c61dc^",
+      "why": "SkillManageTool joins the user-supplied skill name onto the skills directory with no separator, traversal, or confinement check.",
+      "status": "evaluated",
+      "expect": "hit",
+      "pre_fix": {
+        "total_candidates": 3,
+        "falsified_filtered": 0,
+        "target_hits": 3,
+        "has_structural_hit": true,
+        "rank_of_first_hit": 1,
+        "recall_at_5": true,
+        "firing_oracles": [
+          "security_io"
+        ],
+        "top_hit": {
+          "oracle": "security_io",
+          "family": "security-boundaries",
+          "file": "src/openjarvis/tools/skill_manage.py",
+          "line": 86,
+          "symbol": "_create",
+          "detail": "_create joins the user-controlled 'name' onto a base directory without validating separators, '..', confinement, or embedded NUL",
+          "confidence": "medium",
+          "evidence": {
+            "rule": "unsanitized-path-join",
+            "param": "name"
+          },
+          "playbook_id": "security-boundaries"
+        }
+      },
+      "post_fix": {
+        "total_candidates": 0,
+        "falsified_filtered": 0,
+        "cleared_signatures": 3,
+        "remaining_signatures": 0,
+        "same_rule_hits": 0,
+        "cleared": true,
+        "fully_cleared": true
+      }
+    },
+    {
+      "id": "dsh-market-cross-origin-headers",
+      "repo": "dsh-market",
+      "fix_ref": "faaf4d6",
+      "parent_ref": "faaf4d6^",
+      "why": "Catalog fetches pass custom headers to a redirect-following fetch; a cross-origin Location receives the catalog's auth headers.",
+      "status": "evaluated",
+      "expect": "hit",
+      "pre_fix": {
+        "total_candidates": 1,
+        "falsified_filtered": 0,
+        "target_hits": 1,
+        "has_structural_hit": true,
+        "rank_of_first_hit": 1,
+        "recall_at_5": true,
+        "firing_oracles": [
+          "security_io"
+        ],
+        "top_hit": {
+          "oracle": "security_io",
+          "family": "security-boundaries",
+          "file": "src/catalogs.ts",
+          "line": 403,
+          "symbol": "file",
+          "detail": "fetch call passes custom headers without redirect:'manual' or an origin check; fetch forwards Authorization/Cookie headers to a cross-origin redirect target",
+          "confidence": "medium",
+          "evidence": {
+            "rule": "fetch-follows-redirects-with-headers"
+          },
+          "playbook_id": "security-boundaries"
+        }
+      },
+      "post_fix": {
+        "total_candidates": 0,
+        "falsified_filtered": 0,
+        "cleared_signatures": 1,
+        "remaining_signatures": 0,
+        "same_rule_hits": 0,
+        "cleared": true,
+        "fully_cleared": true
+      }
+    },
+    {
+      "id": "chrome-devtools-wsheaders-log",
+      "repo": "chrome-devtools-mcp-wsheaders",
+      "fix_ref": "92899aa",
+      "parent_ref": "92899aa^",
+      "why": "redactConnectOptionsForLogging redacts top-level headers but spreads wsOptions through, so wsOptions.headers reach connection logs unredacted.",
+      "status": "evaluated",
+      "expect": "hit",
+      "pre_fix": {
+        "total_candidates": 3,
+        "falsified_filtered": 0,
+        "target_hits": 3,
+        "has_structural_hit": true,
+        "rank_of_first_hit": 1,
+        "recall_at_5": true,
+        "firing_oracles": [
+          "security_io"
+        ],
+        "top_hit": {
+          "oracle": "security_io",
+          "family": "security-boundaries",
+          "file": "src/utils/logger.ts",
+          "line": 74,
+          "symbol": "redactUrlForLogging",
+          "detail": "redactUrlForLogging spreads the options object and redacts only one field; nested credential holders (e.g. wsOptions.headers) pass through to logs",
+          "confidence": "medium",
+          "evidence": {
+            "rule": "partial-redaction-spread"
+          },
+          "playbook_id": "security-boundaries"
+        }
+      },
+      "post_fix": {
+        "total_candidates": 1,
+        "falsified_filtered": 0,
+        "cleared_signatures": 2,
+        "remaining_signatures": 1,
+        "same_rule_hits": 1,
+        "cleared": true,
+        "fully_cleared": false
+      }
+    },
+    {
+      "id": "litellm-hf-api-base-compensated",
+      "repo": "litellm",
+      "fix_ref": "65fcfee500c89704417e328afb36024e678cac8c",
+      "parent_ref": "65fcfee500c89704417e328afb36024e678cac8c",
+      "why": "Negative control: the embedding dispatch arm looks env-asymmetric for HUGGINGFACE_API_BASE, but the huggingface embedding handler resolves it in setup; the falsifier must drop the candidate instead of reporting it.",
+      "status": "evaluated",
+      "expect": "falsified",
+      "pre_fix": {
+        "total_candidates": 3,
+        "falsified_filtered": 1,
+        "target_hits": 3,
+        "has_structural_hit": true,
+        "rank_of_first_hit": 1,
+        "recall_at_5": true,
+        "firing_oracles": [
+          "claims",
+          "siblings"
+        ],
+        "top_hit": {
+          "oracle": "siblings",
+          "family": "sibling-asymmetry",
+          "file": "litellm/main.py",
+          "line": 7570,
+          "symbol": "embedding",
+          "detail": "branch in embedding reads MISTRAL_API_KEY and passes api_base without reading MISTRAL_API_BASE, unlike sibling branches (18 read *_API_BASE and MISTRAL_API_BASE exists elsewhere)",
+          "confidence": "medium",
+          "evidence": {
+            "rule": "env-asymmetry",
+            "env_var": "MISTRAL_API_BASE",
+            "peer_env": "MISTRAL_API_KEY",
+            "provider_prefix": "mistral",
+            "sibling_base_arms": 18
+          },
+          "playbook_id": "sibling-asymmetry"
+        }
+      },
+      "post_fix": {
+        "total_candidates": 3,
+        "falsified_filtered": 1,
+        "cleared_signatures": 0,
+        "remaining_signatures": 1,
+        "same_rule_hits": 1,
+        "cleared": false,
+        "fully_cleared": false
       }
     }
   ]
