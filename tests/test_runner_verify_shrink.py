@@ -1,10 +1,15 @@
 from __future__ import annotations
 
 import json
+import shutil
 import sys
 from pathlib import Path
 
+import pytest
+
 from bug_vet import gate, ledger as ledger_mod, runner, shrinker, verify
+
+NODE = shutil.which("node")
 
 
 def test_unclassified_exit_code_counts_as_failure(tmp_path: Path) -> None:
@@ -139,6 +144,62 @@ def test_baseline_verify_red_to_green_and_test_evidence(tmp_path: Path) -> None:
     assert g["exit_code"] == 0
 
 
+def test_blocking_vacuity_forces_checker_bug_without_executing(tmp_path: Path) -> None:
+    runs_dir = tmp_path / "runs"
+    probes = runs_dir / "vac-run" / "probes"
+    probes.mkdir(parents=True)
+
+    (probes / "p_taut.py").write_text(
+        'CLAIM = "c-1"\n'
+        "def self_check():\n"
+        "    return []\n"
+        "def check(failures):\n"
+        "    assert True\n"
+        "    print('EXECUTED-TAUT')\n",
+        encoding="utf-8",
+    )
+    (probes / "p_swallow.py").write_text(
+        'CLAIM = "c-1"\n'
+        "def self_check():\n"
+        "    if 1 != 1:\n"
+        "        return ['broken']\n"
+        "    return []\n"
+        "def check(failures):\n"
+        "    try:\n"
+        "        assert 1 == 2\n"
+        "    except Exception:\n"
+        "        pass\n",
+        encoding="utf-8",
+    )
+    (probes / "p_empty.py").write_text(
+        'CLAIM = "c-1"\n'
+        "def self_check():\n"
+        "    return []\n"
+        "def check(failures):\n"
+        "    failures.append('x')\n",
+        encoding="utf-8",
+    )
+    (probes / "p_noself.py").write_text(
+        'CLAIM = "c-1"\n'
+        "def check(failures):\n"
+        "    failures.append('x')\n"
+        "raise SystemExit(0)\n",
+        encoding="utf-8",
+    )
+
+    res = runner.run_probes("vac-run", runs_dir=runs_dir, python=sys.executable, cwd=tmp_path)
+    assert [row["verdict"] for row in res["results"]] == ["CHECKER_BUG"] * 4
+    assert all(row["vacuity_issues"] for row in res["results"])
+    assert not any("EXECUTED-TAUT" in row["output"] for row in res["results"])
+    kinds = {issue["kind"] for row in res["results"] for issue in row["vacuity_issues"]}
+    assert {"tautology-assert", "swallowed-assertion", "empty-self-check", "missing-self-check"} <= kinds
+
+    g = gate.evaluate_gate("vac-run", runs_dir=runs_dir)
+    assert g["state"] == "not-ready"
+    assert g["exit_code"] == 1
+    assert any(b["kind"] == "vacuous-probe" for b in g["blockers"])
+
+
 def test_verify_flags_regression() -> None:
     before = {
         "results": [
@@ -224,6 +285,119 @@ def test_diff_between_two_local_interpreters(tmp_path: Path) -> None:
     )
     assert res["different"] == 2
     assert Path(res["artifact"]).exists()
+
+
+@pytest.mark.skipif(NODE is None, reason="node is not available")
+def test_node_probes_run_alongside_python_and_settle_ledger(tmp_path: Path) -> None:
+    runs_dir = tmp_path / "runs"
+    probes = runs_dir / "node-run" / "probes"
+    probes.mkdir(parents=True)
+
+    (probes / "p_pass.mjs").write_text(
+        "export const CLAIM = 'c-pass'\n"
+        "function selfCheck() { if (1 !== 1) return ['bad']; return [] }\n"
+        "console.log('PASS')\n",
+        encoding="utf-8",
+    )
+    (probes / "p_fail.mjs").write_text(
+        "export const CLAIM = 'c-fail'\n"
+        "function selfCheck() { if (1 !== 1) return ['bad']; return [] }\n"
+        "console.log('FAIL')\n"
+        "process.exitCode = 1\n",
+        encoding="utf-8",
+    )
+    (probes / "p_crash.mjs").write_text(
+        "export const CLAIM = 'c-crash'\n"
+        "function selfCheck() { if (1 !== 1) return ['bad']; return [] }\n"
+        "throw new TypeError('boom before the check ran')\n",
+        encoding="utf-8",
+    )
+    (probes / "p_ok.py").write_text(
+        'CLAIM = "c-py"\n'
+        "def self_check():\n"
+        "    if 1 != 1:\n"
+        "        return ['broken']\n"
+        "    return []\n"
+        "def check(failures):\n"
+        "    if 1 == 2:\n"
+        "        failures.append('never')\n"
+        "def main():\n"
+        "    failures = []\n"
+        "    check(failures)\n"
+        "    if failures:\n"
+        "        return 1\n"
+        "    print('PASS')\n"
+        "    return 0\n"
+        "if __name__ == '__main__':\n"
+        "    raise SystemExit(main())\n",
+        encoding="utf-8",
+    )
+
+    ledger_mod.sync_obligations(
+        runs_dir / "node-run",
+        [
+            {"id": cid, "text": cid, "source": "mod.py", "line": 1, "symbol": cid, "kind": "contract", "visibility": "public"}
+            for cid in ("c-pass", "c-fail", "c-crash", "c-py")
+        ],
+    )
+
+    res = runner.run_probes("node-run", runs_dir=runs_dir, python=sys.executable, cwd=tmp_path)
+    verdicts = {row["probe"]: row["verdict"] for row in res["results"]}
+    assert verdicts == {
+        "p_crash.mjs": "ERROR",
+        "p_fail.mjs": "FAIL",
+        "p_ok.py": "PASS",
+        "p_pass.mjs": "PASS",
+    }
+    assert runner.probe_binding(probes / "p_pass.mjs") == "c-pass"
+    assert runner.has_self_check(probes / "p_pass.mjs") is True
+
+    state = ledger_mod.load(runs_dir / "node-run")
+    dispositions = {ob["id"]: ob["disposition"] for ob in state["obligations"]}
+    assert dispositions == {
+        "ob-c-crash": "unknown",
+        "ob-c-fail": "probed-fail",
+        "ob-c-pass": "probed-pass",
+        "ob-c-py": "probed-pass",
+    }
+    gate_res = gate.evaluate_gate("node-run", runs_dir=runs_dir)
+    assert gate_res["counts"]["probed-fail"] == 1
+    assert gate_res["counts"]["probed-pass"] == 2
+    assert gate_res["counts"]["unknown"] == 1
+    assert gate_res["state"] == "partial"
+
+
+@pytest.mark.skipif(NODE is None, reason="node is not available")
+def test_node_probe_without_self_check_is_checker_bug(tmp_path: Path) -> None:
+    runs_dir = tmp_path / "runs"
+    probes = runs_dir / "node-noself" / "probes"
+    probes.mkdir(parents=True)
+    (probes / "p_noself.mjs").write_text(
+        "export const CLAIM = 'c-1'\nconsole.log('PASS')\n",
+        encoding="utf-8",
+    )
+    res = runner.run_probes("node-noself", runs_dir=runs_dir, python=sys.executable, cwd=tmp_path)
+    assert res["results"][0]["verdict"] == "CHECKER_BUG"
+    assert res["results"][0]["vacuity_issues"][0]["kind"] == "missing-self-check"
+
+    g = gate.evaluate_gate("node-noself", runs_dir=runs_dir)
+    assert g["state"] == "not-ready"
+    assert any(b["kind"] == "vacuous-probe" for b in g["blockers"])
+
+
+def test_scaffold_node_probe_template(tmp_path: Path) -> None:
+    target = runner.scaffold_probe(
+        "scaffold-node",
+        "c-1",
+        runs_dir=tmp_path / "runs",
+        family="security-boundaries",
+        ecosystem="node",
+    )
+    assert target.suffix == ".mjs"
+    text = target.read_text(encoding="utf-8")
+    assert "function selfCheck()" in text
+    assert "c-1" in text
+    assert "security-boundaries" in text
 
 
 def test_uncaught_python_traceback_downgrades_to_error_not_fail(tmp_path: Path) -> None:

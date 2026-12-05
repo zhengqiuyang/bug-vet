@@ -5,10 +5,42 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from bug_vet import ledger as ledger_mod
+from bug_vet import ledger as ledger_mod, runner
 from bug_vet.paths import run_dir
 
 STATE_EXIT_CODES = {"ready": 0, "partial": 2, "not-ready": 1}
+
+
+def scan_vacuous_probes(probe_dir: str | Path) -> list[dict]:
+    """Statically audit on-disk probes and return one row per blocking finding."""
+    directory = Path(probe_dir)
+    if not directory.is_dir():
+        return []
+    rows: list[dict] = []
+    for probe in runner.list_probes(directory.parent):
+        try:
+            source = probe.read_text(encoding="utf-8", errors="replace")
+        except OSError as exc:
+            rows.append({"probe": probe.name, "issues": [{"kind": "unreadable-probe", "detail": str(exc)}]})
+            continue
+        try:
+            audit = runner._probe_audit(probe, source)
+        except SyntaxError as exc:
+            rows.append(
+                {
+                    "probe": probe.name,
+                    "issues": [{"kind": "unparseable-probe", "detail": f"line {exc.lineno}: {exc.msg}"}],
+                }
+            )
+            continue
+        if audit and audit.get("blocking"):
+            rows.append(
+                {
+                    "probe": probe.name,
+                    "issues": audit.get("blocking_findings") or audit.get("findings") or [],
+                }
+            )
+    return rows
 
 
 def evaluate_gate(
@@ -69,6 +101,15 @@ def evaluate_gate(
         report["blockers"].append({"kind": "collision-missing"})
         if report["state"] == "ready":
             report["state"] = "partial"
+
+    # Final fail-closed backstop: a fake-green probe that was written outside the
+    # write hook (shell heredoc, manual edit, copied file) still cannot certify a
+    # run. Re-audit every probe currently on disk, independent of the ledger.
+    vacuous = scan_vacuous_probes(path / "probes")
+    if vacuous:
+        report["vacuity"] = vacuous
+        report["blockers"].append({"kind": "vacuous-probe", "probes": vacuous})
+        report["state"] = "not-ready"
 
     gate_file = path / "gate.json"
     gate_file.write_text(json.dumps(report, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")

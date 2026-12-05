@@ -1,0 +1,60 @@
+#!/usr/bin/env node
+/**
+ * Probe for {{claim}}: {{description}}
+ *
+ * Family: {{family}}. Contract under test, and the smallest input that would falsify it.
+ *
+ * Standalone ES module (no test framework required), so the probe runs with the
+ * repository's own Node.js runtime:
+ *
+ *     node {{filename}}
+ *
+ * Exit codes: 0 PASS, 1 FAIL, 2 INCONCLUSIVE, 3 CHECKER BUG.
+ */
+
+import process from 'node:process'
+
+const CLAIM = "{{claim}}" // bug-vet claim id
+
+function checkInvariant(observed, expected) {
+  return observed === expected
+}
+
+function selfCheck() {
+  /** Validate the checker before judging the code (a broken checker invents findings). */
+  const problems = []
+  if (!checkInvariant('ok', 'ok')) {
+    problems.push('checkInvariant rejected a known-good equal pair')
+  }
+  if (checkInvariant('ok', 'broken')) {
+    problems.push('checkInvariant accepted a known-bad unequal pair')
+  }
+  return problems
+}
+
+function check(failures) {
+  // TODO: build the smallest input that falsifies the claim, call the code under test,
+  // and push a message to `failures` when the observed behavior contradicts the claim.
+  throw new Error('implement the check for {{claim}}')
+}
+
+function main() {
+  const problems = selfCheck()
+  if (problems.length > 0) {
+    console.log('CHECKER BUG: ' + problems.join('; '))
+    return 3
+  }
+  const failures = []
+  check(failures)
+  if (failures.length > 0) {
+    console.log(`FAIL (${failures.length} issue(s))`)
+    for (const failure of failures) {
+      console.log(' -', failure)
+    }
+    return 1
+  }
+  console.log('PASS: {{family}} holds for the generated cases')
+  return 0
+}
+
+process.exitCode = main()

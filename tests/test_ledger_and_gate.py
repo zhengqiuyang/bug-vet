@@ -215,6 +215,34 @@ def test_contradiction_inconclusive_env_change_and_unbound_probe(tmp_path: Path)
     assert g4["state"] == "partial"
 
 
+def test_gate_static_backstop_blocks_vacuous_probe_written_outside_runner(tmp_path: Path) -> None:
+    runs_dir = tmp_path / "runs"
+    run = runs_dir / "gate-vac"
+    (run / "probes").mkdir(parents=True)
+    ledger_mod.sync_obligations(run, [_claims()[0]])
+    ledger_mod.record_probe_run(
+        run,
+        [{"probe": "p1.py", "claim": "c-0001", "has_self_check": True, "verdict": "PASS", "exit_code": 0, "output": "ok"}],
+        "python",
+        run,
+    )
+    assert gate.evaluate_gate("gate-vac", runs_dir=runs_dir)["state"] == "ready"
+
+    # Simulate a probe created by a shell heredoc / manual write: the hook never saw it.
+    (run / "probes" / "p1.py").write_text(
+        'CLAIM = "c-0001"\n'
+        "def self_check():\n"
+        "    return []\n"
+        "def check(failures):\n"
+        "    failures.append('never')\n",
+        encoding="utf-8",
+    )
+    g = gate.evaluate_gate("gate-vac", runs_dir=runs_dir)
+    assert g["state"] == "not-ready"
+    assert g["exit_code"] == 1
+    assert any(b["kind"] == "vacuous-probe" for b in g["blockers"])
+
+
 def test_error_code_verdicts_are_non_definite_and_counted(tmp_path: Path) -> None:
     from bug_vet import runner
 

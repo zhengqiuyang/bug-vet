@@ -6,20 +6,51 @@ import ast
 import importlib.resources
 import json
 import re
+import shutil
 import subprocess
 from pathlib import Path
 
+from bug_vet import falsifier
 from bug_vet import ledger as ledger_mod
 from bug_vet.paths import build_env, ensure_run, resolve_python, run_dir
 
 VERDICTS = {0: "PASS", 1: "FAIL", 2: "INCONCLUSIVE", 3: "CHECKER_BUG"}
 FAILING_VERDICTS = {"FAIL", "CHECKER_BUG", "ERROR"}
 
+_PROBE_SUFFIXES = (".py", ".mjs")
+_TS_SUFFIXES = (".ts", ".mts")
+
 _OBLIGATION_RE = re.compile(r'^OBLIGATION\s*=\s*["\']([A-Za-z0-9_.:-]+)["\']', re.MULTILINE)
 _CLAIM_RE = re.compile(r'^CLAIM\s*=\s*["\']([A-Za-z0-9_.:-]+)["\']', re.MULTILINE)
+_JS_OBLIGATION_RE = re.compile(
+    r'^[ \t]*(?:export\s+)?(?:const|let|var)\s+OBLIGATION\s*=\s*["\']([A-Za-z0-9_.:-]+)["\']',
+    re.MULTILINE,
+)
+_JS_CLAIM_RE = re.compile(
+    r'^[ \t]*(?:export\s+)?(?:const|let|var)\s+CLAIM\s*=\s*["\']([A-Za-z0-9_.:-]+)["\']',
+    re.MULTILINE,
+)
 _TRACEBACK_RE = re.compile(
     r"Traceback \(most recent call last\):|(?:^|\n)(?:SyntaxError|IndentationError|TabError):",
     re.MULTILINE,
+)
+_JS_ERROR_RE = re.compile(
+    r"^(?:ReferenceError|TypeError|SyntaxError|RangeError|EvalError|URIError|Error):.*"
+    r"(?:\n\s+at )",
+    re.MULTILINE,
+)
+_JS_SELF_CHECK_RE = re.compile(
+    r"^[ \t]*(?:export\s+)?(?:async\s+)?function\s+(?:self_check|selfCheck)\s*\(",
+    re.MULTILINE,
+)
+_JS_SELF_CHECK_ASSIGN_RE = re.compile(
+    r"^[ \t]*(?:export\s+)?(?:const|let|var)\s+(?:self_check|selfCheck)\s*=\s*"
+    r"(?:async\s*)?(?:function|\(|[A-Za-z_$][\w$]*\s*=>)",
+    re.MULTILINE,
+)
+_JS_EMPTY_SELF_CHECK_RE = re.compile(
+    r"function\s+(?:self_check|selfCheck)\s*\([^)]*\)\s*\{\s*(?:return\s*\[\s*\]\s*;?\s*)?\}",
+    re.DOTALL,
 )
 
 
@@ -31,19 +62,31 @@ def is_failing_verdict(verdict: str | None) -> bool:
 
 
 def _classify_verdict(code: int, stderr: str) -> str:
-    """Downgrade uncaught Python crash tracebacks on exit code 1 to ERROR instead of FAIL."""
-    if code == 1 and _TRACEBACK_RE.search(stderr or ""):
+    """Downgrade uncaught crash tracebacks on exit code 1 to ERROR instead of FAIL."""
+    text = stderr or ""
+    if code == 1 and (_TRACEBACK_RE.search(text) or _JS_ERROR_RE.search(text)):
         return "ERROR"
     return VERDICTS.get(code, f"ERROR({code})")
 
 
+def _is_ts_probe(probe: Path) -> bool:
+    return probe.suffix.lower() in _TS_SUFFIXES
+
+
+def _js_self_check_match(source: str) -> bool:
+    return bool(_JS_SELF_CHECK_RE.search(source) or _JS_SELF_CHECK_ASSIGN_RE.search(source))
+
+
 def probe_binding(probe: Path) -> str | None:
-    """Read ``OBLIGATION = "..."`` or ``CLAIM = "..."`` from a probe without importing it."""
+    """Read ``OBLIGATION`` / ``CLAIM`` from a Python or JS probe without importing it."""
     try:
         text = probe.read_text(encoding="utf-8", errors="replace")
     except OSError:
         return None
-    for pattern in (_OBLIGATION_RE, _CLAIM_RE):
+    patterns = (_OBLIGATION_RE, _CLAIM_RE)
+    if probe.suffix.lower() != ".py":
+        patterns = (_JS_OBLIGATION_RE, _JS_CLAIM_RE)
+    for pattern in patterns:
         match = pattern.search(text)
         if match:
             return match.group(1)
@@ -54,8 +97,13 @@ def has_self_check(probe: Path) -> bool:
     """Return True if the probe defines a top-level ``self_check`` function."""
     try:
         source = probe.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return False
+    if probe.suffix.lower() != ".py":
+        return _js_self_check_match(source)
+    try:
         tree = ast.parse(source)
-    except (OSError, SyntaxError):
+    except SyntaxError:
         return False
     return any(
         isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef) and node.name == "self_check"
@@ -63,11 +111,100 @@ def has_self_check(probe: Path) -> bool:
     )
 
 
+def js_runner_available() -> bool:
+    """True when a JS/TS probe runner is present on PATH."""
+    return shutil.which("node") is not None
+
+
+def ts_runner_command() -> list[str] | None:
+    """Return the argv prefix for a TypeScript probe, or ``None`` when unavailable."""
+    bun = shutil.which("bun")
+    if bun:
+        return [bun]
+    tsx = shutil.which("tsx")
+    if tsx:
+        return [tsx]
+    npx = shutil.which("npx")
+    if npx:
+        return [npx, "tsx"]
+    return None
+
+
+def audit_js_probe_source(source: str, *, filename: str = "<memory>") -> dict:
+    """Light, fail-closed audit for ``.mjs`` / ``.ts`` probes.
+
+    Only structural mistakes a JS checker cannot recover from are blocking:
+    a missing ``selfCheck()`` entrypoint, or one whose body is empty / returns
+    an empty array unconditionally.
+    """
+    findings: list[dict] = []
+    if not _js_self_check_match(source):
+        findings.append(
+            {
+                "kind": "missing-self-check",
+                "function": "<module>",
+                "line": 1,
+                "detail": "probe does not define a top-level selfCheck()/self_check()",
+            }
+        )
+    elif _JS_EMPTY_SELF_CHECK_RE.search(source):
+        findings.append(
+            {
+                "kind": "empty-self-check",
+                "function": "selfCheck",
+                "line": 1,
+                "detail": "selfCheck() has an empty body and always reports success",
+            }
+        )
+    return {
+        "file": filename,
+        "functions_checked": 1 if _js_self_check_match(source) else 0,
+        "vacuous": bool(findings),
+        "findings": findings,
+        "blocking": bool(findings),
+        "blocking_findings": findings,
+    }
+
+
 def list_probes(run_path: Path) -> list[Path]:
+    """List executable probes: Python, ``.mjs``, and ``.ts`` when a TS runner exists."""
     probes_dir = run_path / "probes"
     if not probes_dir.is_dir():
         return []
-    return sorted(probes_dir.glob("*.py"))
+    suffixes = (*_PROBE_SUFFIXES, *_TS_SUFFIXES) if ts_runner_command() else _PROBE_SUFFIXES
+    probes = [path for path in probes_dir.iterdir() if path.is_file() and path.suffix.lower() in suffixes]
+    return sorted(probes, key=lambda path: path.name)
+
+
+def _probe_argv(probe: Path, interpreter: str, runtime: str) -> list[str]:
+    if runtime == "python":
+        return [interpreter, str(probe)]
+    if runtime == "node":
+        node = shutil.which("node")
+        if node is None:
+            raise RuntimeError("node is not on PATH; cannot execute .mjs probes")
+        return [node, str(probe)]
+    ts_cmd = ts_runner_command()
+    if ts_cmd is None:
+        raise RuntimeError("no TypeScript runner found (install bun, tsx, or npx); cannot execute .ts probes")
+    return [*ts_cmd, str(probe)]
+
+
+def _probe_runtime(probe: Path) -> str:
+    if probe.suffix.lower() == ".py":
+        return "python"
+    if probe.suffix.lower() in _TS_SUFFIXES:
+        return "typescript"
+    return "node"
+
+
+def _probe_audit(probe: Path, source: str) -> dict | None:
+    """Return the vacuity audit for a supported probe, or ``None`` for unknown types."""
+    if probe.suffix.lower() == ".py":
+        return falsifier.audit_probe_source(source, filename=probe.name)
+    if probe.suffix.lower() in (*_PROBE_SUFFIXES[1:], *_TS_SUFFIXES):
+        return audit_js_probe_source(source, filename=probe.name)
+    return None
 
 
 def execute_probes(
@@ -78,18 +215,63 @@ def execute_probes(
     env_pairs: list[str] | dict[str, str] | None = None,
     timeout: int = 300,
 ) -> tuple[list[dict], str, Path]:
-    """Execute every probe under ``run_path / 'probes'`` and return raw result rows."""
+    """Execute every probe under ``run_path / 'probes'`` and return raw result rows.
+
+    Each probe is statically audited first: blocking vacuity (missing/empty
+    ``self_check``, no assertions, tautologies, swallowed assertions) forces a
+    ``CHECKER_BUG`` verdict without executing the probe, so a shell-created or
+    hand-edited fake-green probe cannot mint a ``PASS``/``FAIL``.
+    """
     exec_cwd = Path(cwd).expanduser().resolve() if cwd else run_path.resolve()
     interpreter = resolve_python(python, exec_cwd)
     env = build_env(env_pairs)
     results: list[dict] = []
 
     for probe in list_probes(run_path):
+        runtime = _probe_runtime(probe)
         binding = probe_binding(probe)
         self_checked = has_self_check(probe)
+        claim_id, ob_id = ledger_mod.resolve_binding(binding)
+
+        try:
+            source = probe.read_text(encoding="utf-8", errors="replace")
+            audit = _probe_audit(probe, source)
+        except (OSError, SyntaxError) as exc:
+            results.append(
+                {
+                    "probe": probe.name,
+                    "claim": claim_id,
+                    "obligation_id": ob_id,
+                    "has_self_check": False,
+                    "exit_code": None,
+                    "verdict": "CHECKER_BUG",
+                    "output": f"probe could not be audited: {type(exc).__name__}: {exc}"[-4000:],
+                    "vacuity_issues": [{"kind": "unparseable-probe", "detail": str(exc)}],
+                    "runtime": runtime,
+                }
+            )
+            continue
+
+        if audit and audit.get("blocking"):
+            issues = audit.get("blocking_findings") or audit.get("findings") or []
+            results.append(
+                {
+                    "probe": probe.name,
+                    "claim": claim_id,
+                    "obligation_id": ob_id,
+                    "has_self_check": self_checked,
+                    "exit_code": None,
+                    "verdict": "CHECKER_BUG",
+                    "output": "CHECKER BUG: " + "; ".join(str(item.get("kind")) for item in issues),
+                    "vacuity_issues": issues,
+                    "runtime": runtime,
+                }
+            )
+            continue
+
         try:
             completed = subprocess.run(
-                [interpreter, str(probe)],
+                _probe_argv(probe, interpreter, runtime),
                 cwd=str(exec_cwd),
                 env=env,
                 capture_output=True,
@@ -107,7 +289,6 @@ def execute_probes(
             output = f"timeout after {timeout}s"
 
         verdict = _classify_verdict(code, stderr)
-        claim_id, ob_id = ledger_mod.resolve_binding(binding)
         results.append(
             {
                 "probe": probe.name,
@@ -117,6 +298,8 @@ def execute_probes(
                 "exit_code": code,
                 "verdict": verdict,
                 "output": output.strip()[-4000:],
+                "vacuity_issues": [],
+                "runtime": runtime,
             }
         )
     return results, interpreter, exec_cwd
@@ -158,8 +341,20 @@ def run_probes(
     }
 
 
+_TEMPLATE_FILES = {
+    "python": "python_probe.py.tmpl",
+    "node": "node_probe.mjs.tmpl",
+    "javascript": "node_probe.mjs.tmpl",
+}
+
+
 def _load_template(ecosystem: str) -> str:
-    filename = f"{ecosystem}_probe.py.tmpl"
+    key = ecosystem.strip().lower()
+    filename = _TEMPLATE_FILES.get(key)
+    if filename is None:
+        raise FileNotFoundError(
+            f"no probe template for ecosystem {ecosystem!r}; choose from: {', '.join(sorted(_TEMPLATE_FILES))}"
+        )
     try:
         resource = importlib.resources.files("bug_vet").joinpath("templates", filename)
         if resource.is_file():
@@ -185,7 +380,8 @@ def scaffold_probe(
     """Create a standalone probe file from the bundled template."""
     template = _load_template(ecosystem)
     path = ensure_run(run_name, runs_dir=runs_dir)
-    filename = out or f"probe_{claim}_{family}.py"
+    suffix = ".mjs" if ecosystem.strip().lower() in {"node", "javascript"} else ".py"
+    filename = out or f"probe_{claim}_{family}{suffix}"
     target = path / "probes" / filename
     body = (
         template.replace("{{claim}}", claim)
