@@ -15,6 +15,7 @@ from bug_vet.oracles import (
     parser_meta as parser_meta_oracle,
     roundtrip as roundtrip_oracle,
     run_all_scans,
+    security_io as security_io_oracle,
     siblings as siblings_oracle,
 )
 from bug_vet.paths import ensure_run, run_dir
@@ -41,6 +42,7 @@ TOOLS: list[dict[str, Any]] = [
                         "siblings",
                         "parser_meta",
                         "contracts",
+                        "security_io",
                         "all",
                     ],
                     "description": "Scan mode to run.",
@@ -80,6 +82,11 @@ TOOLS: list[dict[str, Any]] = [
                 "timeout": {"type": "integer"},
                 "claim": {"type": "string", "description": "Claim or obligation id when scaffolding."},
                 "family": {"type": "string"},
+                "ecosystem": {
+                    "type": "string",
+                    "enum": ["python", "node", "javascript"],
+                    "description": "Probe template ecosystem for scaffold (default python).",
+                },
                 "description": {"type": "string"},
                 "out": {"type": "string"},
             },
@@ -161,11 +168,14 @@ TOOLS: list[dict[str, Any]] = [
     },
     {
         "name": "bv_gate",
-        "description": "Evaluate fail-closed readiness gate, check GitHub PR/timeline collisions, or list unclaimed issues.",
+        "description": (
+            "Evaluate the fail-closed readiness gate, check GitHub PR/timeline collisions, "
+            "list unclaimed issues, or audit repo admission (Gate 0 policy + Gate 1 external merge mix)."
+        ),
         "inputSchema": {
             "type": "object",
             "properties": {
-                "action": {"type": "string", "enum": ["gate", "collide", "issues"]},
+                "action": {"type": "string", "enum": ["gate", "collide", "issues", "admit"]},
                 "run": {"type": "string"},
                 "runs_dir": {"type": "string"},
                 "require_verification": {"type": "boolean"},
@@ -178,6 +188,7 @@ TOOLS: list[dict[str, Any]] = [
                 "label": {"type": "string"},
                 "limit": {"type": "integer"},
                 "show": {"type": "integer"},
+                "days": {"type": "integer", "description": "Admission window in days (default 30)."},
             },
             "required": ["action"],
         },
@@ -196,11 +207,14 @@ TOOLS: list[dict[str, Any]] = [
     },
     {
         "name": "bv_falsify",
-        "description": "Run adversarial falsification (upstream compensation check, vacuous test audit, or record falsification).",
+        "description": (
+            "Run adversarial falsification (upstream compensation check, vacuous test audit, "
+            "production mock-leak audit, or record falsification)."
+        ),
         "inputSchema": {
             "type": "object",
             "properties": {
-                "mode": {"type": "string", "enum": ["compensation", "vacuity", "record"]},
+                "mode": {"type": "string", "enum": ["compensation", "vacuity", "mock_leak", "record"]},
                 "path": {"type": "string", "description": "Repo root for compensation mode."},
                 "symbol": {"type": "string", "description": "Target function symbol for compensation mode."},
                 "env_var": {"type": "string", "description": "Environment variable name to trace upstream."},
@@ -234,6 +248,67 @@ TOOLS: list[dict[str, Any]] = [
         },
     },
 ]
+
+
+TOOL_ANNOTATIONS: dict[str, dict[str, bool]] = {
+    "bv_playbook": {
+        "readOnlyHint": True,
+        "destructiveHint": False,
+        "idempotentHint": True,
+        "openWorldHint": False,
+    },
+    "bv_scan": {
+        "readOnlyHint": False,
+        "destructiveHint": False,
+        "idempotentHint": True,
+        "openWorldHint": False,
+    },
+    "bv_probe": {
+        "readOnlyHint": False,
+        "destructiveHint": False,
+        "idempotentHint": False,
+        "openWorldHint": False,
+    },
+    "bv_shrink": {
+        "readOnlyHint": False,
+        "destructiveHint": False,
+        "idempotentHint": False,
+        "openWorldHint": False,
+    },
+    "bv_verify": {
+        "readOnlyHint": False,
+        "destructiveHint": False,
+        "idempotentHint": False,
+        "openWorldHint": False,
+    },
+    "bv_ledger": {
+        "readOnlyHint": False,
+        "destructiveHint": False,
+        "idempotentHint": False,
+        "openWorldHint": False,
+    },
+    "bv_gate": {
+        "readOnlyHint": False,
+        "destructiveHint": False,
+        "idempotentHint": True,
+        "openWorldHint": True,
+    },
+    "bv_falsify": {
+        "readOnlyHint": False,
+        "destructiveHint": False,
+        "idempotentHint": False,
+        "openWorldHint": False,
+    },
+    "bv_report": {
+        "readOnlyHint": False,
+        "destructiveHint": False,
+        "idempotentHint": True,
+        "openWorldHint": False,
+    },
+}
+
+for _tool in TOOLS:
+    _tool["annotations"] = dict(TOOL_ANNOTATIONS[_tool["name"]])
 
 
 def _require_str(args: dict[str, Any], key: str) -> str:
@@ -306,6 +381,13 @@ def _handle_scan(args: dict[str, Any]) -> dict[str, Any]:
             runs_dir=runs_dir,
             register_obligations=bool(args.get("register_obligations", False)),
         )
+    if mode == "security_io":
+        return security_io_oracle.run_security_io_scan(
+            run,
+            path,
+            runs_dir=runs_dir,
+            register_obligations=bool(args.get("register_obligations", False)),
+        )
     if mode == "all":
         return run_all_scans(
             run,
@@ -338,6 +420,7 @@ def _handle_probe(args: dict[str, Any]) -> dict[str, Any]:
             claim,
             runs_dir=runs_dir,
             family=str(args.get("family", "roundtrip")),
+            ecosystem=str(args.get("ecosystem", "python")),
             description=args.get("description"),
             out=args.get("out"),
         )
@@ -507,6 +590,14 @@ def _handle_gate(args: dict[str, Any]) -> dict[str, Any]:
             limit=int(args.get("limit", 50)),
             show=int(args.get("show", 25)),
         )
+    if action == "admit":
+        repo = _require_str(args, "repo")
+        return collide.check_admission(
+            repo,
+            days=int(args.get("days", 30)),
+            runs_dir=runs_dir,
+            name=args.get("run"),
+        )
     raise ValueError(f"unknown gate action: {action!r}")
 
 
@@ -535,6 +626,11 @@ def _handle_falsify(args: dict[str, Any]) -> dict[str, Any]:
             _require_str(args, "test_file"),
             target_symbol=args.get("target_symbol"),
         )
+    if mode == "mock_leak":
+        target = args.get("test_file") or args.get("path")
+        if not isinstance(target, str) or not target.strip():
+            raise ValueError("mock_leak mode requires 'test_file' (production source path)")
+        return falsifier.audit_mock_leak_in_prod(target)
     if mode == "record":
         run = _require_str(args, "run")
         ob_id = _require_str(args, "obligation_id")

@@ -20,6 +20,34 @@ def _recv(proc: subprocess.Popen[bytes]) -> dict:
     return json.loads(raw.decode("utf-8"))
 
 
+def test_all_tools_declare_complete_mcp_annotations() -> None:
+    from bug_vet import mcp_server
+
+    expected_keys = {"readOnlyHint", "destructiveHint", "idempotentHint", "openWorldHint"}
+    assert len(mcp_server.TOOLS) == 9
+    assert {tool["name"] for tool in mcp_server.TOOLS} == set(mcp_server.DISPATCH)
+
+    for tool in mcp_server.TOOLS:
+        annotations = tool.get("annotations")
+        assert isinstance(annotations, dict), tool["name"]
+        assert set(annotations) == expected_keys, tool["name"]
+        assert all(isinstance(value, bool) for value in annotations.values()), tool["name"]
+
+    by_name = {tool["name"]: tool["annotations"] for tool in mcp_server.TOOLS}
+    assert by_name["bv_playbook"] == {
+        "readOnlyHint": True,
+        "destructiveHint": False,
+        "idempotentHint": True,
+        "openWorldHint": False,
+    }
+    assert by_name["bv_gate"]["openWorldHint"] is True
+    assert by_name["bv_scan"]["destructiveHint"] is False
+    for name in ("bv_probe", "bv_shrink", "bv_verify"):
+        assert by_name[name]["readOnlyHint"] is False
+        assert by_name[name]["destructiveHint"] is False
+        assert by_name[name]["openWorldHint"] is False
+
+
 def test_mcp_stdio_end_to_end_workflow(tmp_path: Path) -> None:
     repo = tmp_path / "sample_repo"
     pkg = repo / "samplepkg"
@@ -73,6 +101,10 @@ def test_mcp_stdio_end_to_end_workflow(tmp_path: Path) -> None:
         # 3. tools/list
         _send(proc, {"jsonrpc": "2.0", "id": 3, "method": "tools/list"})
         list_resp = _recv(proc)
+        for tool in list_resp["result"]["tools"]:
+            annotations = tool.get("annotations")
+            assert isinstance(annotations, dict)
+            assert all(isinstance(value, bool) for value in annotations.values())
         names = {tool["name"] for tool in list_resp["result"]["tools"]}
         assert names == {
             "bv_scan",
