@@ -207,6 +207,12 @@ def _probe_audit(probe: Path, source: str) -> dict | None:
     return None
 
 
+def audit_probe_file(probe: Path) -> dict | None:
+    """Read and statically audit one probe file (raises ``OSError``/``SyntaxError``)."""
+    source = probe.read_text(encoding="utf-8", errors="replace")
+    return _probe_audit(probe, source)
+
+
 def execute_probes(
     run_path: Path,
     *,

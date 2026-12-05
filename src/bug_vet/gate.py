@@ -19,12 +19,10 @@ def scan_vacuous_probes(probe_dir: str | Path) -> list[dict]:
     rows: list[dict] = []
     for probe in runner.list_probes(directory.parent):
         try:
-            source = probe.read_text(encoding="utf-8", errors="replace")
+            audit = runner.audit_probe_file(probe)
         except OSError as exc:
             rows.append({"probe": probe.name, "issues": [{"kind": "unreadable-probe", "detail": str(exc)}]})
             continue
-        try:
-            audit = runner._probe_audit(probe, source)
         except SyntaxError as exc:
             rows.append(
                 {
