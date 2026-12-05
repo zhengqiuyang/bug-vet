@@ -10,7 +10,7 @@
   <a href="https://github.com/zhengqiuyang/bug-vet/actions/workflows/ci.yml"><img src="https://github.com/zhengqiuyang/bug-vet/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue?style=flat-square" alt="License: MIT"></a>
   <a href="https://www.python.org/"><img src="https://img.shields.io/badge/python-3.10%2B-3776ab?style=flat-square" alt="Python 3.10+"></a>
-  <a href="CHANGELOG.md"><img src="https://img.shields.io/badge/version-0.4.1-informational?style=flat-square" alt="Version 0.4.1"></a>
+  <a href="CHANGELOG.md"><img src="https://img.shields.io/badge/version-0.5.0-informational?style=flat-square" alt="Version 0.5.0"></a>
 </p>
 
 <p align="center">
@@ -29,14 +29,39 @@ Zero runtime dependencies, Python 3.10+, stdlib-only MCP server. Everything runs
 ## Quickstart
 
 ```bash
-pip install "git+https://github.com/zhengqiuyang/bug-vet.git"
+# From PyPI, or run without installing:
+pip install bug-vet
+# uvx bug-vet mcp
 
 # Read-only scan. Artifacts land in the runs dir, never inside the target repo.
 bug-vet scan --mode all /path/to/repo --name demo --runs-dir ~/.bug-vet-runs
 bug-vet status demo --runs-dir ~/.bug-vet-runs
 ```
 
-Working on `bug-vet` itself: `pip install -e ".[dev]"` then `pytest -q` (41 tests).
+Working on `bug-vet` itself: `pip install -e ".[dev]"` then `pytest -q`.
+
+A 30-second end-to-end trace (scan -> red probe -> falsify -> green verify -> gate):
+
+```text
+$ bug-vet scan --mode all ./repo --name demo
+31 candidate(s) (falsified 0) -> .bug-vet/runs/demo/candidates.json
+$ bug-vet ledger demo --promote 1
+promoted ob-cand-1-... -> repo/codec.py:12
+$ bug-vet new-probe demo --claim ob-cand-1-...
+scaffolded .../probes/probe_ob-cand-1-..._roundtrip.py
+$ bug-vet probe demo --cwd ./repo
+FAIL         probe_ob-cand-1-..._roundtrip.py
+1 probe(s), 1 needing attention -> .../probe-results.json
+$ bug-vet falsify --check-vacuity .../probes/probe_ob-cand-1-..._roundtrip.py
+vacuous=False (4 function(s) checked)
+$ bug-vet baseline demo --cwd ./repo
+FAIL         probe_ob-cand-1-..._roundtrip.py
+$ # apply the fix to ./repo, then:
+$ bug-vet verify demo --cwd ./repo
+fixed (red -> green): 1
+$ bug-vet gate demo --require-verification
+gate: READY -> .../gate.json
+```
 
 ## Why it exists
 
@@ -65,9 +90,9 @@ Discovery is read-only and produces leads, never findings. The discipline is **H
 ## Proof
 
 > [!TIP]
-> ContractBench replays 12 real bugs that were merged upstream. Pre-fix recall@5 is **10/12 (83.3%)**, with **7/12 at rank #1**; the post-fix negative control clears **11/11**; zero environment false positives. Full table in [BENCHMARK.md](bench/reports/BENCHMARK.md), rerun with `bug-vet bench --cases bench/cases.json`.
+> ContractBench replays 17 real bugs/negative controls. Pre-fix recall@5 on the 16 positive cases is **15/16 (93.8%)**, with **12/16 at rank #1**; the post-fix negative control clears **15/15**, and the falsifier drops **1** compensated false positive instead of reporting it. Full table in [BENCHMARK.md](bench/reports/BENCHMARK.md), rerun with `bug-vet bench --cases bench/cases.json --repos-root /path/to/checkouts`.
 
-The suite covers `instructor`, `litellm`, `pr-agent`, `headroom`, `DeepTutor`, `haystack`, `mujoco`, `home-assistant/core`, and `testsprite-cli`.
+The suite covers `instructor`, `litellm`, `pr-agent`, `headroom`, `DeepTutor`, `haystack`, `mujoco`, `home-assistant/core`, `testsprite-cli`, `LightRAG`, `OpenJarvis`, `dsh-market`, and `chrome-devtools-mcp`.
 
 ## What it finds
 
@@ -76,9 +101,10 @@ The suite covers `instructor`, `litellm`, `pr-agent`, `headroom`, `DeepTutor`, `
 | `siblings` | ABC subclass kwarg omission, `<entity>_to_<provider>` guard asymmetry, `*_API_BASE` vs `*_API_KEY` dispatch gaps, TS/JS validator omissions |
 | `parser_meta` | naive fence stripping, incomplete SSE/line-ending terminators, unescaped Markdown round-trips, unsafe `.get(k, {}).items()` |
 | `contracts` | `Sequence`/`Mapping` narrowed to `list`/`dict`, idempotent `register*` self-eviction, unguarded `coordinator.data[key]` |
+| `security_io` | path validators missing embedded-NUL and prefix-boundary checks, unsanitized name joins, cross-origin redirect header leaks, credential logging, partial redaction spreads |
 | `claims` / `roundtrip` | docstring and doc-example contracts, inverse-pair round-trips, unwired callsites, doc drift |
 
-Five compiled playbooks (`bug-vet playbook --list`) describe each family's probe recipe and the falsification traps to check first.
+Six compiled playbooks (`bug-vet playbook --list`) describe each family's probe recipe and the falsification traps to check first.
 
 ## Integrations
 
@@ -93,9 +119,11 @@ Five compiled playbooks (`bug-vet playbook --list`) describe each family's probe
 { "mcpServers": { "bug-vet": { "command": "bug-vet", "args": ["mcp"] } } }
 ```
 
-The server exposes nine tools: `bv_scan`, `bv_playbook`, `bv_probe`, `bv_falsify`, `bv_shrink`, `bv_verify`, `bv_ledger`, `bv_gate`, `bv_report`.
+The server exposes nine tools: `bv_scan`, `bv_playbook`, `bv_probe`, `bv_falsify`, `bv_shrink`, `bv_verify`, `bv_ledger`, `bv_gate`, `bv_report`. Every tool carries MCP `annotations` (`readOnlyHint`, `destructiveHint`, `idempotentHint`, `openWorldHint`) so clients and security indexes can see its read/write and network boundary before calling it.
 
 The optional Antigravity bundle packages the same workflow as three on-demand skills, a `bug-vet-hunter` writer plus a read-only `bug-vet-falsifier`, always-on rules, and two `PreToolUse` hooks that reject vacuous probes under `probes/` and force confirmation before `git push`, PR creation, or package publishing.
+
+For `uvx`-based clients, `bug-vet setup --uvx` emits `uvx bug-vet mcp` instead of a pre-installed console script.
 
 <details>
 <summary><b>CLI workflow</b></summary>
@@ -109,6 +137,7 @@ The optional Antigravity bundle packages the same workflow as three on-demand sk
 | `bug-vet falsify --check-vacuity <probe>` | audit a probe for fake-green patterns |
 | `bug-vet baseline <run>` / `bug-vet verify <run>` | snapshot pre-fix, compare post-fix (red → green) |
 | `bug-vet gate <run> --require-verification` | fail-closed readiness verdict |
+| `bug-vet admit <owner/repo>` | Gate 0 policy + Gate 1 external-merge audit before mining |
 | `bug-vet report <run> --formats markdown,json,sarif` | REPORT.md, findings.json, SARIF 2.1.0, PR.md |
 
 </details>
@@ -116,7 +145,7 @@ The optional Antigravity bundle packages the same workflow as three on-demand sk
 ## Limits
 
 > [!WARNING]
-> `bug-vet` produces evidence, not fixes. Each candidate still needs a human- or agent-written probe, and static heuristics miss dynamic contracts, runtime configuration, and cross-language call graphs. The hooks only guard file writes: a probe created by a shell heredoc bypasses them.
+> `bug-vet` produces evidence, not fixes. Each candidate still needs a human- or agent-written probe, and static heuristics miss dynamic contracts, runtime configuration, and cross-language call graphs. Vacuous probes are rejected twice: the `PreToolUse` hook blocks fake-green writes under `probes/`, and `runner`/`gate` re-audit every probe on disk, so a probe created by a shell heredoc or a manual edit still fails closed as `CHECKER_BUG` / `not-ready`.
 
 ## Docs
 

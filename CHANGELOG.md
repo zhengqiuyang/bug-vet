@@ -1,5 +1,46 @@
 # Changelog
 
+## v0.5.0 — 2026-12-06
+
+Fail-closed probe auditing, repo admission, a security-boundary oracle, Node.js
+probes, and a portable ContractBench.
+
+### Added
+
+- **`security_io` oracle** (Python AST + light TS/JS regex): embedded-NUL and
+  prefix-escape path checks, unsanitized name joins, cross-origin redirect
+  header leaks, credential logging, and partial redaction spreads. Registered in
+  `scan --mode security_io`/`all`, the MCP `bv_scan` enum, and ContractBench.
+- **`bug-vet admit <owner/repo>` and `bv_gate(action="admit")`.** Gate 0 is a
+  one-vote veto over archived/locked repos, disabled PRs, non-`ALL` PR creation
+  policy, and hard interaction limits. Gate 1 samples merged PRs from the last
+  `--days` window, removes bots, org members, hidden core mergers, and
+  quasi-core authors (>= 4 PRs), then scores the external ratio and median merge
+  latency. Writes `admission-results.json`.
+- **MCP tool annotations** for all nine `bv_*` tools (`readOnlyHint`,
+  `destructiveHint`, `idempotentHint`, `openWorldHint`).
+- **Falsifier additions**: `fake-third-party-client` warnings in the vacuity
+  audit, and `audit_mock_leak_in_prod()` (CLI `--check-mock-leak`, MCP
+  `bv_falsify(mode="mock_leak")`) for `isinstance(client, httpx.AsyncClient)` /
+  `AsyncMock` branches in production source.
+- **`security-boundaries` playbook** (sixth compiled playbook).
+- **Node.js probe support**: `.mjs` probes run with `node`, optional `.ts` with
+  `bun`/`tsx`/`npx tsx`, JS `CLAIM`/`OBLIGATION` and `selfCheck()` detection,
+  crash-stack downgrade to `ERROR`, and a `node_probe.mjs.tmpl` scaffold
+  (`new-probe --ecosystem node`, MCP `bv_probe(action="scaffold", ecosystem="node")`).
+- **Portable ContractBench**: `--repos-root`/`BUG_VET_REPOS_ROOT`, relative
+  repo names or `owner/name` slugs, missing checkouts marked `SKIPPED` instead
+  of crashing, four new security cases plus a falsifier negative control, and
+  `setup --uvx` for `uvx bug-vet mcp`.
+
+### Changed
+
+- `runner.execute_probes()` statically audits every probe before execution:
+  missing/empty `self_check()`, no assertions, tautological assertions, and
+  swallowed assertions force `CHECKER_BUG` and never mint a `PASS`/`FAIL`.
+- `gate.evaluate_gate()` re-audits every probe currently on disk and forces
+  `not-ready` on blocking vacuity, covering shell-heredoc and manual writes.
+
 ## v0.4.1 — 2026-11-24
 
 Packaging and safety-hook hardening for the Antigravity plugin bundle.

@@ -13,7 +13,7 @@ Run discovery read-only and isolate all run artifacts outside the scanned repo (
    - CLI: `bug-vet scan --mode all <repo> --name <run> --runs-dir <runs_dir>`
    Review ranked `candidates.json` (`siblings`, `parser_meta`, `contracts` rank above `claims`).
 2. **Consult playbooks**:
-   - `bv_playbook(action="get", query="<family>")` or `bug-vet playbook <family>` (`sibling-asymmetry`, `parser-metadata`, `split-brain-dual-path`, `lifecycle-missing-key`, `fake-green-tests`).
+   - `bv_playbook(action="get", query="<family>")` or `bug-vet playbook <family>` (`sibling-asymmetry`, `parser-metadata`, `split-brain-dual-path`, `lifecycle-missing-key`, `fake-green-tests`, `security-boundaries`).
 3. **Promote selected leads into `ledger.json`**:
    - MCP: `bv_ledger(action="promote_candidate", run="<run>", indices=[1], runs_dir="<runs_dir>")`
    - CLI: `bug-vet ledger <run> --promote 1 --runs-dir <runs_dir>`

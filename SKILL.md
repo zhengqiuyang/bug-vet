@@ -21,14 +21,14 @@ Find and vet bugs where code **breaks its own contract**, and prove it with exec
 
 | Tool | Purpose |
 |---|---|
-| `bv_scan` | Run `claims`, `roundtrip`, `examples`, `callsites`, `siblings`, `parser_meta`, `contracts`, or `all` |
+| `bv_scan` | Run `claims`, `roundtrip`, `examples`, `callsites`, `siblings`, `parser_meta`, `contracts`, `security_io`, or `all` |
 | `bv_playbook` | `list` or `get` compiled bug-family playbooks and falsification pitfalls |
-| `bv_probe` | `scaffold` a new probe or `run` probes into `ledger.json` |
-| `bv_falsify` | Run `compensation` trace, `vacuity` test/probe audit, or `record` falsification in ledger |
+| `bv_probe` | `scaffold` a Python/Node probe (`ecosystem`) or `run` probes into `ledger.json` |
+| `bv_falsify` | Run `compensation` trace, `vacuity` test/probe audit, `mock_leak` production audit, or `record` falsification |
 | `bv_shrink` | Delta-debug a failing JSON input (`BUG_VET_INPUT`) to its minimal counterexample |
 | `bv_verify` | Take `baseline`, `verify` red-to-green delta, run repo `test_evidence`, or `diff` against `--pip-version` |
 | `bv_ledger` | `show` readiness report, `add_obligation`, `promote_candidate`, or `falsify` |
-| `bv_gate` | Run fail-closed `gate` (`ready` / `partial` / `not-ready`), `collide`, or `issues` |
+| `bv_gate` | Run fail-closed `gate` (`ready` / `partial` / `not-ready`), `collide`, `issues`, or `admit` |
 | `bv_report` | Generate `REPORT.md`, `findings.json`, SARIF 2.1.0 `results.sarif`, and optional `PR.md` |
 
 ## Antigravity Plugin Bundle (`src/bug_vet/plugin/`)
@@ -38,8 +38,9 @@ Find and vet bugs where code **breaks its own contract**, and prove it with exec
 ## CLI Workflow
 
 ```bash
+bug-vet admit owner/repo --days 30 --name myrun
 bug-vet scan --mode all path/to/repo --name myrun
-bug-vet playbook sibling-asymmetry
+bug-vet playbook security-boundaries
 bug-vet ledger myrun --promote 1
 bug-vet falsify --check-vacuity .bug-vet/runs/myrun/probes/my_probe.py
 bug-vet probe myrun --cwd path/to/repo

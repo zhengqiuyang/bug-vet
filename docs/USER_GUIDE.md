@@ -1,4 +1,4 @@
-# `bug-vet` 使用手册（v0.4.1）
+# `bug-vet` 使用手册（v0.5.0）
 
 > **无最小可执行红/绿复现，不出报告；无结构化证伪，不发结论。**
 
@@ -102,7 +102,7 @@ D:\projects\bug-vet\.venv\Scripts\bug-vet.exe setup `
 | MCP 工具名 | 典型参数 / 动作 | 作用 |
 | :--- | :--- | :--- |
 | `bv_scan` | `mode`: `all` / `siblings` / `parser_meta` / `contracts` / `claims` / `roundtrip` / `examples` / `callsites` | 运行结构化发现 Oracle 或文档契约抽取 |
-| `bv_playbook` | `action`: `list` / `get`, `query` | 检索 5 套常见 Bug 家族 Playbook（含探针配方与证伪坑点） |
+| `bv_playbook` | `action`: `list` / `get`, `query` | 检索 6 套常见 Bug 家族 Playbook（含探针配方与证伪坑点） |
 | `bv_ledger` | `action`: `show` / `add_obligation` / `promote_candidate` / `falsify` | 查看账本、录入人工 obligation、将扫描候选升格入账或记录证伪 |
 | `bv_probe` | `action`: `scaffold` / `run` | 生成带 `self_check()` 的探针骨架，或在目标环境执行全部探针 |
 | `bv_falsify` | `mode`: `compensation` / `vacuity` / `record` | 上游环境变量补偿链追踪、探针/测试假绿 AST 审计、写入证伪 |
@@ -237,7 +237,7 @@ bug-vet report myrun --runs-dir D:\projects\_bench\runs --formats markdown,json,
 | :--- | :--- | :--- |
 | `bug-vet init <name>` | `--runs-dir` | 创建空运行目录与 `ledger.json` |
 | `bug-vet scan <path> --name <run>` | `--mode {all,siblings,parser_meta,contracts,claims,roundtrip,examples,callsites}`、`--tier {A,B,all}`、`--no-ts`、`--no-falsifier`、`--register-obligations` | 运行发现扫描（支持 Markdown 文档内代码例批量执行 `--mode examples` 及调用点参数覆盖检查 `--mode callsites --function <fn>`） |
-| `bug-vet playbook [query]` | `--list`、`--get <id>`、`--json` | 浏览或检索 5 套 Bug-Family Playbook |
+| `bug-vet playbook [query]` | `--list`、`--get <id>`、`--json` | 浏览或检索 6 套 Bug-Family Playbook |
 | `bug-vet ledger <name>` | `--all`、`--json`、`--promote N`、`--promote-structural`、`--add TEXT [--id --source --line --symbol --family --required]` | 查看、从 `candidates.json` 升格候选或手工录入 obligation |
 | `bug-vet new-probe <name>` | `--claim <id>`、`--family <f>`、`--out <path>` | 从模板生成带 `self_check()` 的独立探针脚本 |
 | `bug-vet probe <name>` | `--python`、`--cwd`、`--env K=V`、`--timeout` | 在指定环境执行 `probes/*.py` 并按权威度入账 |
