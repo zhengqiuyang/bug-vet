@@ -128,7 +128,7 @@ def test_audit_test_vacuity_catches_all_six_antipatterns(tmp_path: Path) -> None
 
 def test_playbooks_list_and_query() -> None:
     entries = playbooks.list_playbooks()
-    assert len(entries) == 5
+    assert len(entries) == 6
     ids = {e["id"] for e in entries}
     assert ids == {
         "sibling-asymmetry",
@@ -136,6 +136,7 @@ def test_playbooks_list_and_query() -> None:
         "split-brain-dual-path",
         "lifecycle-missing-key",
         "fake-green-tests",
+        "security-boundaries",
     }
     pb = playbooks.get_playbook("COHERE_API_BASE env asymmetry")
     assert pb["id"] == "sibling-asymmetry"
@@ -143,6 +144,69 @@ def test_playbooks_list_and_query() -> None:
 
     pb2 = playbooks.get_playbook("caplog")
     assert pb2["id"] == "fake-green-tests"
+
+    pb3 = playbooks.get_playbook("security-boundaries")
+    assert pb3["id"] == "security-boundaries"
+    assert "Path Confinement" in pb3["content"]
+
+
+def test_fake_third_party_client_is_a_warning_not_vacuity(tmp_path: Path) -> None:
+    fake = tmp_path / "test_fake_client.py"
+    fake.write_text(
+        "import httpx\n\n"
+        "class FakeClient:\n"
+        "    def get(self, url):\n"
+        "        return None\n\n"
+        "def test_fetch():\n"
+        "    client = FakeClient()\n"
+        "    assert client.get('https://example.com') is None\n",
+        encoding="utf-8",
+    )
+    res = falsifier.audit_test_vacuity(fake)
+    assert res["vacuous"] is False
+    assert any(item["kind"] == "fake-third-party-client" for item in res["warnings"])
+    assert all(item.get("severity") == "warning" for item in res["warnings"])
+
+    checked = tmp_path / "test_checked_client.py"
+    checked.write_text(
+        "import inspect\n"
+        "import httpx\n\n"
+        "class FakeClient:\n"
+        "    def get(self, url):\n"
+        "        return None\n\n"
+        "def test_signature():\n"
+        "    assert 'get' in inspect.signature(httpx.Client.get).parameters or True\n"
+        "    assert FakeClient().get('u') is None\n",
+        encoding="utf-8",
+    )
+    res2 = falsifier.audit_test_vacuity(checked)
+    assert res2["warnings"] == []
+
+
+def test_audit_mock_leak_in_prod_detects_and_clears(tmp_path: Path) -> None:
+    prod = tmp_path / "client.py"
+    prod.write_text(
+        "import httpx\n\n"
+        "def fetch(client, url):\n"
+        "    if isinstance(client, httpx.AsyncClient):\n"
+        "        return client.get(url)\n"
+        "    return client.get(url)\n",
+        encoding="utf-8",
+    )
+    res = falsifier.audit_mock_leak_in_prod(prod)
+    assert res["leak"] is True
+    assert res["findings"][0]["kind"] == "mock-leak-in-prod"
+    assert res["findings"][0]["line"] == 4
+
+    clean = tmp_path / "clean.py"
+    clean.write_text(
+        "def fetch(client, url):\n"
+        "    if isinstance(url, str):\n"
+        "        return client.get(url)\n"
+        "    raise TypeError('url must be str')\n",
+        encoding="utf-8",
+    )
+    assert falsifier.audit_mock_leak_in_prod(clean)["leak"] is False
 
 
 def test_vacuity_audit_accepts_extend_augassign_and_async_helper_delegation(tmp_path: Path) -> None:

@@ -6,7 +6,7 @@ import json
 from pathlib import Path
 from typing import Any
 
-from bug_vet.oracles import claims, contracts, parser_meta, roundtrip, siblings
+from bug_vet.oracles import claims, contracts, parser_meta, roundtrip, security_io, siblings
 from bug_vet.oracles.base import Candidate, rel_posix
 from bug_vet.paths import ensure_run
 
@@ -17,6 +17,7 @@ __all__ = [
     "parser_meta",
     "roundtrip",
     "run_all_scans",
+    "security_io",
     "siblings",
 ]
 
@@ -24,6 +25,7 @@ ORACLE_PRIORITY = {
     "siblings": 0,
     "parser_meta": 0,
     "contracts": 0,
+    "security_io": 0,
     "claims": 1,
 }
 CONFIDENCE_RANK = {"high": 0, "medium": 1, "low": 2}
@@ -50,6 +52,7 @@ def run_all_scans(
     raw_candidates.extend(siblings.scan_siblings(root, include_ts=include_ts))
     raw_candidates.extend(parser_meta.scan_parser_meta(root))
     raw_candidates.extend(contracts.scan_contracts(root))
+    raw_candidates.extend(security_io.scan_security_io(root))
 
     falsified_records: list[dict[str, Any]] = []
     if apply_falsifier:

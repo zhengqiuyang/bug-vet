@@ -32,6 +32,14 @@
     "summary": "Find long-lived objects indexing shrinking external snapshots with bare subscripts, plus comparators blind to mid-list in-place replacements."
   },
   {
+    "id": "security-boundaries",
+    "title": "Security Boundaries: Path Confinement, Redirect Scoping & Credential Logging",
+    "family": "security-boundaries",
+    "file": "security-boundaries.md",
+    "keywords": ["security", "path", "traversal", "nul", "redirect", "location", "authorization", "cookie", "headers", "redaction", "logs", "mock-leak", "signature"],
+    "summary": "Catch embedded-NUL and prefix-escape path checks, cross-origin redirect credential leaks, unsanitized header/userinfo logging, and production branches added only for mocks."
+  },
+  {
     "id": "fake-green-tests",
     "title": "Fake-Green Tests, Vacuous Probes & Phase-0 Repo Admission",
     "family": "testing-quality",

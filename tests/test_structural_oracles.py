@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from bug_vet.oracles import contracts, parser_meta, run_all_scans, siblings
+from bug_vet.oracles import contracts, parser_meta, run_all_scans, security_io, siblings
 
 
 def test_siblings_abc_kwarg_asymmetry_pre_and_post_fix(tmp_path: Path) -> None:
@@ -241,6 +241,167 @@ def test_contracts_oracle_detects_type_narrowing_reregister_and_subscript(tmp_pa
         encoding="utf-8",
     )
     assert contracts.scan_contracts(tmp_path) == []
+
+
+def test_security_io_path_rules_detect_and_clear(tmp_path: Path) -> None:
+    path_file = tmp_path / "paths.py"
+    path_file.write_text(
+        "from pathlib import Path\n\n"
+        "def validate_file_path_security(file_path_str: str, base_dir: Path):\n"
+        "    if '..' in file_path_str:\n"
+        "        return None\n"
+        "    candidate = (base_dir / file_path_str).resolve()\n"
+        "    if not candidate.is_relative_to(base_dir.resolve()):\n"
+        "        return None\n"
+        "    return candidate\n\n"
+        "def safe_path(base, candidate):\n"
+        "    text = str(Path(base).resolve())\n"
+        "    if not str(Path(candidate).resolve()).startswith(text):\n"
+        "        raise ValueError('escape')\n"
+        "    return candidate\n\n"
+        "class Skills:\n"
+        "    def __init__(self, skills_dir):\n"
+        "        self._skills_dir = Path(skills_dir)\n"
+        "    def _load(self, name):\n"
+        "        path = self._skills_dir / f'{name}.toml'\n"
+        "        return path.read_text()\n",
+        encoding="utf-8",
+    )
+    rules = {c.evidence["rule"] for c in security_io.scan_security_io(tmp_path)}
+    assert {"path-nul-bypass", "path-prefix-escape", "unsanitized-path-join"} <= rules
+
+    path_file.write_text(
+        "from pathlib import Path\n\n"
+        "def validate_file_path_security(file_path_str: str, base_dir: Path):\n"
+        "    if '\\x00' in file_path_str:\n"
+        "        return None\n"
+        "    if '..' in file_path_str:\n"
+        "        return None\n"
+        "    candidate = (base_dir / file_path_str).resolve()\n"
+        "    if not candidate.is_relative_to(base_dir.resolve()):\n"
+        "        return None\n"
+        "    return candidate\n\n"
+        "def safe_path(base, candidate):\n"
+        "    resolved = Path(candidate).resolve()\n"
+        "    if not resolved.is_relative_to(Path(base).resolve()):\n"
+        "        raise ValueError('escape')\n"
+        "    return candidate\n\n"
+        "class Skills:\n"
+        "    def __init__(self, skills_dir):\n"
+        "        self._skills_dir = Path(skills_dir)\n"
+        "    def _skill_path(self, name):\n"
+        "        if not name or '/' in name or '\\\\' in name or '..' in name:\n"
+        "            return None\n"
+        "        path = (self._skills_dir / f'{name}.toml').resolve()\n"
+        "        return path if path.parent == self._skills_dir.resolve() else None\n"
+        "    def _load(self, name):\n"
+        "        path = self._skill_path(name)\n"
+        "        return path.read_text() if path else None\n",
+        encoding="utf-8",
+    )
+    fixed_rules = {c.evidence["rule"] for c in security_io.scan_security_io(tmp_path)}
+    assert not ({"path-nul-bypass", "path-prefix-escape", "unsanitized-path-join"} & fixed_rules)
+
+
+def test_security_io_redirect_and_log_rules_detect_and_clear(tmp_path: Path) -> None:
+    py_file = tmp_path / "redirects.py"
+    py_file.write_text(
+        "import logging\n"
+        "from urllib.parse import urljoin, urlparse\n\n"
+        "logger = logging.getLogger(__name__)\n\n"
+        "def follow(url, headers):\n"
+        "    headers = {'Authorization': headers.get('Authorization')}\n"
+        "    for _ in range(5):\n"
+        "        resp = request(url, headers=headers)\n"
+        "        if resp.status in (301, 302, 303, 307, 308):\n"
+        "            location = resp.headers.get('Location')\n"
+        "            host = urlparse(url).netloc\n"
+        "            next_host = urlparse(location).netloc\n"
+        "            if host != next_host:\n"
+        "                continue\n"
+        "            url = urljoin(url, location)\n"
+        "    logger.info('headers %s', headers)\n"
+        "    return resp\n",
+        encoding="utf-8",
+    )
+    ts_file = tmp_path / "catalogs.ts"
+    ts_file.write_text(
+        "export async function readSource(url: string, headers: Record<string, string>) {\n"
+        "  const sent = { ...headers }\n"
+        "  const res = await marketFetch(url, { signal, headers: sent })\n"
+        "  console.log('wsOptions', options.wsOptions)\n"
+        "  return res\n"
+        "}\n",
+        encoding="utf-8",
+    )
+    rules = {c.evidence["rule"] for c in security_io.scan_security_io(tmp_path)}
+    assert "cross-origin-redirect-header-leak" in rules
+    assert "unsanitized-credential-log" in rules
+    assert "fetch-follows-redirects-with-headers" in rules
+
+    py_file.write_text(
+        "import logging\n"
+        "from urllib.parse import urljoin, urlparse\n\n"
+        "logger = logging.getLogger(__name__)\n\n"
+        "def follow(url, headers):\n"
+        "    headers.pop('Authorization', None)\n"
+        "    for _ in range(5):\n"
+        "        resp = request(url, headers=headers)\n"
+        "        if resp.status in (301, 302, 303, 307, 308):\n"
+        "            location = resp.headers.get('Location')\n"
+        "            url = urljoin(url, location)\n"
+        "    logger.info('headers %s', redact(headers))\n"
+        "    return resp\n",
+        encoding="utf-8",
+    )
+    ts_file.write_text(
+        "export async function readSource(url: string, headers: Record<string, string>) {\n"
+        "  const sent = { ...headers }\n"
+        "  const res = await marketFetch(url, { signal, headers: sent, redirect: 'manual' })\n"
+        "  console.log('wsOptions', redactConnectOptionsForLogging(options))\n"
+        "  return res\n"
+        "}\n",
+        encoding="utf-8",
+    )
+    fixed_rules = {c.evidence["rule"] for c in security_io.scan_security_io(tmp_path)}
+    assert "cross-origin-redirect-header-leak" not in fixed_rules
+    assert "unsanitized-credential-log" not in fixed_rules
+    assert "fetch-follows-redirects-with-headers" not in fixed_rules
+
+
+def test_security_io_ts_partial_redaction_spread(tmp_path: Path) -> None:
+    logger = tmp_path / "logger.ts"
+    logger.write_text(
+        "export function redactConnectOptionsForLogging(options: any): any {\n"
+        "  return {\n"
+        "    ...options,\n"
+        "    ...(options.headers\n"
+        "      ? { headers: Object.fromEntries(Object.keys(options.headers).map(name => [name, '[REDACTED]'])) }\n"
+        "      : {}),\n"
+        "  }\n"
+        "}\n",
+        encoding="utf-8",
+    )
+    rules = {c.evidence["rule"] for c in security_io.scan_security_io(tmp_path)}
+    assert "partial-redaction-spread" in rules
+
+    logger.write_text(
+        "function redactHeadersForLogging(headers: Record<string, unknown>) {\n"
+        "  return Object.fromEntries(Object.keys(headers).map(name => [name, '[REDACTED]']))\n"
+        "}\n"
+        "export function redactConnectOptionsForLogging(options: any): any {\n"
+        "  return {\n"
+        "    ...options,\n"
+        "    ...(options.headers ? { headers: redactHeadersForLogging(options.headers) } : {}),\n"
+        "    ...(options.wsOptions?.headers\n"
+        "      ? { wsOptions: { ...options.wsOptions, headers: redactHeadersForLogging(options.wsOptions.headers) } }\n"
+        "      : {}),\n"
+        "  }\n"
+        "}\n",
+        encoding="utf-8",
+    )
+    fixed_rules = {c.evidence["rule"] for c in security_io.scan_security_io(tmp_path)}
+    assert "partial-redaction-spread" not in fixed_rules
 
 
 def test_run_all_scans_ranks_structural_above_claims(tmp_path: Path) -> None:

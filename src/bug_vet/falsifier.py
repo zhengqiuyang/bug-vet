@@ -365,6 +365,94 @@ def _self_check_has_signal(node: ast.AST) -> bool:
     return any(isinstance(sub, signals) for sub in ast.walk(node))
 
 
+THIRD_PARTY_CLIENT_ROOTS = frozenset(
+    {
+        "httpx",
+        "requests",
+        "aiohttp",
+        "websockets",
+        "openai",
+        "anthropic",
+        "urllib3",
+        "httpcore",
+        "grpc",
+        "boto3",
+        "google",
+    }
+)
+
+_CLIENT_TYPE_NAMES = frozenset(
+    {
+        "AsyncClient",
+        "Client",
+        "ClientSession",
+        "Session",
+        "WebSocket",
+        "OpenAI",
+        "Anthropic",
+        "HTTPConnection",
+        "AsyncHTTPClient",
+    }
+)
+_MOCK_TYPE_NAMES = frozenset({"AsyncMock", "MagicMock", "Mock", "NonCallableMock", "MagicMock"})
+
+
+def _fake_client_warnings(tree: ast.Module) -> list[dict[str, Any]]:
+    """Warn when a test/probe replaces a real third-party client with a hand-rolled fake.
+
+    This is advisory only: a ``Fake*`` class or ``MagicMock`` is legal, but the
+    fake's signature can silently drift from the pinned dependency and invent a
+    green result. The warning asks the author to check
+    ``inspect.signature`` against the pinned version.
+    """
+    imported: set[str] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            imported.update(alias.name.split(".")[0].lower() for alias in node.names)
+        elif isinstance(node, ast.ImportFrom) and node.module:
+            imported.add(node.module.split(".")[0].lower())
+    if not (imported & THIRD_PARTY_CLIENT_ROOTS):
+        return []
+
+    fake_line: int | None = None
+    fake_name: str | None = None
+    for node in tree.body:
+        if isinstance(node, ast.ClassDef) and node.name.startswith("Fake"):
+            fake_line = node.lineno
+            fake_name = node.name
+            break
+    mock_line: int | None = None
+    if fake_line is None:
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Call) and _call_name(node) in {"MagicMock", "AsyncMock", "Mock"}:
+                mock_line = node.lineno
+                break
+    if fake_line is None and mock_line is None:
+        return []
+
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Call):
+            if _call_name(node) == "signature":
+                return []
+            if isinstance(node.func, ast.Attribute) and node.func.attr == "signature":
+                return []
+
+    line = fake_line or mock_line or 1
+    label = fake_name or "MagicMock/AsyncMock"
+    return [
+        {
+            "kind": "fake-third-party-client",
+            "severity": "warning",
+            "function": label,
+            "line": line,
+            "detail": (
+                f"test/probe replaces a third-party client with {label} but never checks "
+                "inspect.signature; confirm the fake matches the repository's pinned version"
+            ),
+        }
+    ]
+
+
 def audit_source_vacuity(
     source: str,
     *,
@@ -487,12 +575,14 @@ def audit_source_vacuity(
                         }
                     )
 
+    warnings = _fake_client_warnings(tree)
     return {
         "file": filename,
         "target_symbol": target_symbol,
         "functions_checked": functions_checked,
         "vacuous": bool(findings),
         "findings": findings,
+        "warnings": warnings,
     }
 
 
@@ -507,3 +597,119 @@ def audit_test_vacuity(
         raise FileNotFoundError(f"test/probe file does not exist: {path}")
     source = path.read_text(encoding="utf-8", errors="replace")
     return audit_source_vacuity(source, filename=str(path), target_symbol=target_symbol)
+
+
+#: Findings that make a probe unable to certify anything (fail closed).
+#: ``loose-caplog-text`` and ``target-mocked`` stay advisory: they weaken a
+#: test but are legal in real suites.
+BLOCKING_VACUITY_KINDS = frozenset(
+    {
+        "missing-self-check",
+        "empty-self-check",
+        "no-assertions",
+        "tautology-assert",
+        "swallowed-assertion",
+    }
+)
+
+
+def blocking_vacuity(findings: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Return only the findings that must force a ``CHECKER_BUG`` verdict."""
+    return [item for item in findings if item.get("kind") in BLOCKING_VACUITY_KINDS]
+
+
+def _has_checker_entry(tree: ast.Module) -> bool:
+    """True when the module defines a probe/test entrypoint that should be self-checked."""
+    return any(
+        isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef)
+        and (node.name in {"check", "main"} or node.name.startswith("test_"))
+        for node in tree.body
+    )
+
+
+def audit_probe_source(source: str, *, filename: str = "<memory>") -> dict[str, Any]:
+    """Audit a standalone probe, adding the probe-only ``missing-self-check`` rule.
+
+    A raw script with no checker entrypoint is left to the ledger's
+    ``missing-self-check`` blocker (it may legitimately be a crash probe), but a
+    probe that defines ``check()``/``main()``/``test_*`` without a top-level
+    ``self_check()`` is a fake checker and fails closed here.
+    """
+    result = audit_source_vacuity(source, filename=filename)
+    findings = list(result["findings"])
+    try:
+        tree = ast.parse(source)
+    except SyntaxError:
+        raise
+    if not any(
+        isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef) and node.name == "self_check"
+        for node in tree.body
+    ) and _has_checker_entry(tree):
+        findings.append(
+            {
+                "kind": "missing-self-check",
+                "function": "<module>",
+                "line": 1,
+                "detail": "probe defines check()/main()/test_* but no top-level self_check()",
+            }
+        )
+    blocking = blocking_vacuity(findings)
+    return {
+        **result,
+        "findings": findings,
+        "blocking": bool(blocking),
+        "blocking_findings": blocking,
+    }
+
+
+def _isinstance_client_or_mock(call: ast.Call) -> tuple[str, str] | None:
+    if not isinstance(call.func, ast.Name) or call.func.id != "isinstance" or len(call.args) != 2:
+        return None
+    classinfo = call.args[1]
+    if isinstance(classinfo, ast.Name):
+        checked = classinfo.id
+        if checked in _MOCK_TYPE_NAMES:
+            return ("mock", checked)
+        if checked in _CLIENT_TYPE_NAMES:
+            return ("client", checked)
+    if isinstance(classinfo, ast.Attribute):
+        if classinfo.attr in _MOCK_TYPE_NAMES:
+            return ("mock", ast.unparse(classinfo))
+        if classinfo.attr in _CLIENT_TYPE_NAMES:
+            return ("client", ast.unparse(classinfo))
+    return None
+
+
+def audit_mock_leak_in_prod(file_path: str | Path) -> dict[str, Any]:
+    """Find production branches that exist only to accommodate test mocks.
+
+    ``isinstance(client, httpx.AsyncClient)`` (or ``isinstance(x, AsyncMock)``)
+    inside non-test source is the tell: the real client is mocked in tests, so
+    the production path degrades to a shape no real dependency produces.
+    """
+    path = Path(file_path).resolve()
+    if not path.exists():
+        raise FileNotFoundError(f"source file does not exist: {path}")
+    source = path.read_text(encoding="utf-8", errors="replace")
+    tree = ast.parse(source)
+    findings: list[dict[str, Any]] = []
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Call):
+            continue
+        hit = _isinstance_client_or_mock(node)
+        if hit is None:
+            continue
+        kind, checked = hit
+        findings.append(
+            {
+                "kind": "mock-leak-in-prod",
+                "line": node.lineno,
+                "checked": checked,
+                "severity": "warning" if kind == "client" else "high",
+                "detail": (
+                    f"isinstance(..., {checked}) in production source: this branch only runs "
+                    "for a mocked client and hides the real dependency's shape"
+                ),
+            }
+        )
+    return {"file": str(path), "leak": bool(findings), "findings": findings}
