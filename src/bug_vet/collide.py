@@ -1,13 +1,56 @@
-"""GitHub unclaimed-issue scanner and timeline/PR collision gate (Phase 0)."""
+"""GitHub unclaimed-issue scanner, timeline/PR collision gate, and repo admission gate."""
 
 from __future__ import annotations
 
 import json
+import statistics
 import subprocess
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from urllib.parse import quote
 
 from bug_vet.paths import ensure_run
+
+GATE0_QUERY = """
+query($owner: String!, $name: String!) {
+  repository(owner: $owner, name: $name) {
+    nameWithOwner
+    isArchived
+    isLocked
+    hasPullRequestsEnabled
+    pullRequestCreationPolicy
+    viewerCanCreateIssues
+    interactionAbility { limit expiresAt origin }
+  }
+}
+"""
+
+GATE1_QUERY = """
+query($q: String!) {
+  search(query: $q, type: ISSUE, first: 100) {
+    nodes {
+      ... on PullRequest {
+        number
+        title
+        mergedAt
+        createdAt
+        author { login }
+        mergedBy { login }
+      }
+    }
+  }
+}
+"""
+
+#: Interaction limits that stop outside contributors before a probe is worth writing.
+HARD_INTERACTION_LIMITS = frozenset({"COLLABORATORS_ONLY", "ORG_MEMBERS_ONLY"})
+#: Authors/mergers at or above this many merged PRs in the sample are quasi-core.
+QUASI_CORE_MIN_PRS = 4
+#: Minimum sampled merged PRs before the ratio is trusted.
+MIN_SAMPLE = 3
+EXTERNAL_RATIO_REJECT = 0.20
+EXTERNAL_RATIO_CAUTION = 0.35
+EXTERNAL_MEDIAN_DAYS_CAUTION = 30.0
 
 
 def _gh_json(*args: str) -> object:
@@ -31,6 +74,279 @@ def _gh_json(*args: str) -> object:
         return json.loads(completed.stdout)
     except json.JSONDecodeError as exc:
         raise RuntimeError(f"invalid JSON from gh: {exc}") from exc
+
+
+def _split_repo(repo: str) -> tuple[str, str]:
+    owner, sep, name = repo.strip().partition("/")
+    if not sep or not owner.strip() or not name.strip() or "/" in name:
+        raise ValueError(f"invalid repository {repo!r}: expected owner/name")
+    return owner.strip(), name.strip()
+
+
+def _login(node: object) -> str:
+    """Extract a lower-cased login from a GraphQL ``author``/``mergedBy`` node."""
+    if isinstance(node, dict):
+        value = node.get("login")
+        if isinstance(value, str):
+            return value.strip().lower()
+    return ""
+
+
+def is_bot_login(login: str) -> bool:
+    """True for GitHub App accounts and the usual automation suspects."""
+    low = login.strip().lower()
+    return (
+        low.endswith("[bot]")
+        or low in {"dependabot", "renovate", "github-actions", "web-flow"}
+        or low.startswith(("dependabot-", "renovate-", "github-actions-"))
+    )
+
+
+def _org_members(owner: str) -> set[str]:
+    """Member logins for an org; user-owned repos simply return an empty set."""
+    try:
+        data = _gh_json("api", f"orgs/{owner}/members?per_page=100")
+    except RuntimeError:
+        return set()
+    if not isinstance(data, list):
+        return set()
+    return {_login(item) for item in data if _login(item)}
+
+
+def _parse_ts(value: object) -> datetime | None:
+    if not isinstance(value, str) or not value:
+        return None
+    try:
+        parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=timezone.utc)
+    return parsed
+
+
+def _gate0_data(repo: str) -> dict:
+    owner, name = _split_repo(repo)
+    response = _gh_json(
+        "api",
+        "graphql",
+        "-f",
+        f"query={GATE0_QUERY}",
+        "-f",
+        f"owner={owner}",
+        "-f",
+        f"name={name}",
+    )
+    if not isinstance(response, dict):
+        raise RuntimeError("gh graphql returned a non-object for repository admission")
+    if response.get("errors"):
+        raise RuntimeError(f"gh graphql repository query failed: {response['errors']}")
+    data = response.get("data") or {}
+    repository = data.get("repository") if isinstance(data, dict) else None
+    if not isinstance(repository, dict):
+        raise RuntimeError(f"repository {repo!r} is not visible to this token")
+    return repository
+
+
+def _gate0_reasons(repository: dict) -> tuple[list[str], list[str]]:
+    """Return ``(hard_reasons, caution_reasons)`` for the real-time admission gate."""
+    hard: list[str] = []
+    caution: list[str] = []
+    if repository.get("isArchived") is True:
+        hard.append("repository is archived")
+    if repository.get("isLocked") is True:
+        hard.append("repository conversations are locked")
+    if repository.get("hasPullRequestsEnabled") is False:
+        hard.append("pull requests are disabled")
+    policy = repository.get("pullRequestCreationPolicy")
+    if isinstance(policy, str) and policy != "ALL":
+        hard.append(f"pullRequestCreationPolicy is {policy}")
+    if repository.get("viewerCanCreateIssues") is False:
+        hard.append("viewer cannot create issues")
+
+    interaction = repository.get("interactionAbility")
+    limit = interaction.get("limit") if isinstance(interaction, dict) else None
+    if isinstance(limit, str) and limit:
+        if limit in HARD_INTERACTION_LIMITS:
+            hard.append(f"interaction limit is {limit}")
+        elif limit != "CONTRIBUTORS_ONLY":
+            caution.append(f"interaction limit is {limit}")
+    return hard, caution
+
+
+def _gate1_sample(repo: str, *, days: int) -> list[dict]:
+    since = (datetime.now(timezone.utc) - timedelta(days=days)).strftime("%Y-%m-%d")
+    query = f"repo:{repo} is:pr is:merged merged:>{since}"
+    response = _gh_json("api", "graphql", "-f", f"query={GATE1_QUERY}", "-f", f"q={query}")
+    if not isinstance(response, dict):
+        raise RuntimeError("gh graphql returned a non-object for the merged-PR sample")
+    if response.get("errors"):
+        raise RuntimeError(f"gh graphql merged-PR search failed: {response['errors']}")
+    data = response.get("data") or {}
+    search = data.get("search") if isinstance(data, dict) else None
+    nodes = search.get("nodes") if isinstance(search, dict) else None
+    if not isinstance(nodes, list):
+        raise RuntimeError("unexpected gh graphql shape for the merged-PR sample")
+    return [node for node in nodes if isinstance(node, dict)]
+
+
+def _gate1_metrics(repo: str, nodes: list[dict], *, days: int) -> dict:
+    owner, _name = _split_repo(repo)
+    members = _org_members(owner)
+
+    merged_by_set: set[str] = set()
+    authors: list[str] = []
+    for node in nodes:
+        merger = _login(node.get("mergedBy"))
+        author = _login(node.get("author"))
+        if merger and not is_bot_login(merger):
+            merged_by_set.add(merger)
+        authors.append(author)
+
+    author_counts: dict[str, int] = {}
+    for author in authors:
+        if author:
+            author_counts[author] = author_counts.get(author, 0) + 1
+
+    now = datetime.now(timezone.utc)
+    sample: list[dict] = []
+    external: list[dict] = []
+    for node in nodes:
+        author = _login(node.get("author"))
+        merger = _login(node.get("mergedBy"))
+        if not author or is_bot_login(author) or is_bot_login(merger):
+            continue
+        internal = (
+            author in members
+            or author in merged_by_set
+            or author_counts.get(author, 0) >= QUASI_CORE_MIN_PRS
+        )
+        merged_at = _parse_ts(node.get("mergedAt"))
+        created_at = _parse_ts(node.get("createdAt"))
+        age_days = round((now - (merged_at or now)).total_seconds() / 86400, 1)
+        latency_days = (
+            round(((merged_at - created_at).total_seconds() / 86400), 1)
+            if merged_at and created_at
+            else None
+        )
+        row = {
+            "number": node.get("number"),
+            "author": author,
+            "merged_by": merger,
+            "merged_at": node.get("mergedAt"),
+            "internal": internal,
+            "age_days": age_days,
+            "latency_days": latency_days,
+        }
+        sample.append(row)
+        if not internal:
+            external.append(row)
+
+    latencies = [row["latency_days"] for row in external if row["latency_days"] is not None]
+    external_ratio = round(len(external) / len(sample), 3) if sample else 0.0
+    return {
+        "window_days": days,
+        "sampled_prs": len(sample),
+        "external_prs": len(external),
+        "internal_prs": len(sample) - len(external),
+        "external_ratio": external_ratio,
+        "external_median_days": round(statistics.median(latencies), 1) if latencies else None,
+        "sample_floor": MIN_SAMPLE,
+        "ratio_floor": EXTERNAL_RATIO_REJECT,
+        "members_checked": len(members),
+        "external": external,
+    }
+
+
+def _gate1_verdict(metrics: dict, caution_reasons: list[str]) -> tuple[str, list[str]]:
+    reasons = list(caution_reasons)
+    if metrics["sampled_prs"] < MIN_SAMPLE:
+        reasons.append(f"only {metrics['sampled_prs']} merged PR(s) sampled in the window")
+        return "CAUTION", reasons
+    ratio = metrics["external_ratio"]
+    if ratio < EXTERNAL_RATIO_REJECT:
+        reasons.append(f"external merge ratio {ratio:.0%} is below the 20% floor")
+        return "REJECTED", reasons
+    if ratio < EXTERNAL_RATIO_CAUTION:
+        reasons.append(f"external merge ratio {ratio:.0%} is below the 35% comfort line")
+    median = metrics["external_median_days"]
+    if median is not None and median > EXTERNAL_MEDIAN_DAYS_CAUTION:
+        reasons.append(f"external median merge latency {median}d exceeds {EXTERNAL_MEDIAN_DAYS_CAUTION:.0f}d")
+    return ("CAUTION" if reasons else "PASS"), reasons
+
+
+def check_admission(
+    repo: str,
+    *,
+    days: int = 30,
+    runs_dir: str | Path | None = None,
+    name: str | None = None,
+) -> dict:
+    """Run Gate 0 (live repo policy) and Gate 1 (real external merged-PR mix).
+
+    Gate 0 is a one-vote veto: archived/locked repos, disabled PRs, non-``ALL``
+    PR creation policy, or a hard interaction limit are ``REJECTED`` before any
+    mining. Gate 1 samples merged PRs from the last ``days`` days, removes bots,
+    hidden core mergers, org members, and quasi-core authors (>= 4 PRs), then
+    scores the external share and median merge latency.
+    """
+    if days < 1:
+        raise ValueError("days must be a positive integer")
+    _split_repo(repo)
+
+    gate0: dict = {"checked": False}
+    gate0_reasons: list[str] = []
+    caution_reasons: list[str] = []
+    try:
+        repository = _gate0_data(repo)
+    except RuntimeError as exc:
+        gate0 = {"checked": False, "error": str(exc)}
+        gate0_reasons.append(f"Gate 0 could not be evaluated: {exc}")
+    else:
+        hard, caution_reasons = _gate0_reasons(repository)
+        gate0 = {
+            "checked": True,
+            "is_archived": bool(repository.get("isArchived")),
+            "is_locked": bool(repository.get("isLocked")),
+            "has_pull_requests_enabled": repository.get("hasPullRequestsEnabled"),
+            "pull_request_creation_policy": repository.get("pullRequestCreationPolicy"),
+            "viewer_can_create_issues": repository.get("viewerCanCreateIssues"),
+            "interaction_ability": repository.get("interactionAbility"),
+        }
+        gate0_reasons.extend(hard)
+
+    gate1: dict = {"checked": False}
+    if gate0_reasons:
+        verdict = "REJECTED"
+        reasons = list(gate0_reasons)
+    else:
+        try:
+            nodes = _gate1_sample(repo, days=days)
+        except RuntimeError as exc:
+            gate1 = {"checked": False, "error": str(exc)}
+            verdict = "CAUTION"
+            reasons = [*caution_reasons, f"Gate 1 could not be sampled: {exc}"]
+        else:
+            gate1 = {"checked": True, **_gate1_metrics(repo, nodes, days=days)}
+            verdict, reasons = _gate1_verdict(gate1, caution_reasons)
+    gate1["reasons"] = reasons if gate1.get("checked") else []
+
+    run_name = name or repo.replace("/", "__")
+    out_dir = ensure_run(run_name, runs_dir=runs_dir)
+    record = {
+        "run": run_name,
+        "repo": repo,
+        "days": days,
+        "verdict": verdict,
+        "gate0": gate0,
+        "gate0_reasons": gate0_reasons,
+        "gate1": gate1,
+        "reasons": [*gate0_reasons, *(gate1.get("reasons") or [])],
+    }
+    artifact = out_dir / "admission-results.json"
+    artifact.write_text(json.dumps(record, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    record["artifact"] = str(artifact)
+    return record
 
 
 def check_collision(
