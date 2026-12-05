@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -28,6 +29,7 @@ from bug_vet.oracles import (
     parser_meta as parser_meta_oracle,
     roundtrip as roundtrip_oracle,
     run_all_scans,
+    security_io as security_io_oracle,
     siblings as siblings_oracle,
 )
 from bug_vet.paths import ensure_run, run_dir
@@ -38,6 +40,7 @@ ARTIFACTS = (
     "siblings-results.json",
     "parser-meta-results.json",
     "contracts-results.json",
+    "security-io-results.json",
     "candidates.json",
     "ledger.json",
     "probes",
@@ -50,6 +53,7 @@ ARTIFACTS = (
     "callsites-results.json",
     "collision-results.json",
     "issues-results.json",
+    "admission-results.json",
     "findings.json",
     "REPORT.md",
     "results.sarif",
@@ -173,6 +177,18 @@ def cmd_scan(args: argparse.Namespace) -> int:
             register_obligations=args.register_obligations,
         )
         print(f"{res['count']} contract candidate(s) -> {res['artifact']}")
+        for cand in res["candidates"][:10]:
+            print(f"  [{cand['confidence']}] {cand['file']}:{cand['line']} {cand['symbol'] or ''} — {cand['detail'][:90]}")
+        return 0
+
+    if args.mode == "security_io":
+        res = security_io_oracle.run_security_io_scan(
+            args.name,
+            args.path,
+            runs_dir=runs_dir,
+            register_obligations=args.register_obligations,
+        )
+        print(f"{res['count']} security-boundary candidate(s) -> {res['artifact']}")
         for cand in res["candidates"][:10]:
             print(f"  [{cand['confidence']}] {cand['file']}:{cand['line']} {cand['symbol'] or ''} — {cand['detail'][:90]}")
         return 0
@@ -413,7 +429,16 @@ def cmd_falsify(args: argparse.Namespace) -> int:
         print(f"vacuous={res['vacuous']} ({res['functions_checked']} function(s) checked)")
         for item in res["findings"]:
             print(f"  {item['kind']} {item['function']}:{item['line']} — {item['detail']}")
+        for item in res.get("warnings", []):
+            print(f"  WARNING {item['kind']} {item['function']}:{item['line']} — {item['detail']}")
         return 1 if res["vacuous"] else 0
+
+    if args.check_mock_leak:
+        res = falsifier.audit_mock_leak_in_prod(args.check_mock_leak)
+        print(f"mock-leak={res['leak']} ({len(res['findings'])} branch(es))")
+        for item in res["findings"]:
+            print(f"  {item['kind']} :{item['line']} — {item['detail']}")
+        return 1 if res["leak"] else 0
 
     if not args.name or not args.obligation or not args.reason:
         print("error: recording falsification requires <name>, --obligation, and --reason", file=sys.stderr)
@@ -474,18 +499,20 @@ def cmd_bench(args: argparse.Namespace) -> int:
         local = Path.cwd() / "bench" / "cases.json"
         bundled = Path(__file__).resolve().parents[2] / "bench" / "cases.json"
         cases_file = str(local if local.exists() else bundled)
+    repos_root = args.repos_root or os.environ.get("BUG_VET_REPOS_ROOT")
     res = bench.run_benchmark(
         cases_file,
         case_id=args.case,
         json_out=args.json_out,
         markdown_out=args.markdown_out,
+        repos_root=repos_root,
     )
     s = res["summary"]
     print(
         f"ContractBench: recall@5={s['recall_at_5_count']}/{s['total_cases']} ({s['recall_at_5_pct']}%), "
         f"top1={s['top_1_count']}/{s['total_cases']}, "
         f"post-fix cleared={s['post_fix_cleared_count']}/{s['structural_hit_count']}, "
-        f"env falsified={s['total_falsified_filtered']}"
+        f"falsified={s['total_falsified_filtered']}, skipped={s.get('skipped_count', 0)}"
     )
     for row in res["cases"]:
         pre = row["pre_fix"]
@@ -523,6 +550,32 @@ def cmd_gate(args: argparse.Namespace) -> int:
         print(f"BLOCK   {blocker['kind']}: {blocker.get('obligation') or blocker.get('probe') or ''}")
     print(f"\ngate: {res['state'].upper()} -> {res['artifact']}")
     return int(res["exit_code"])
+
+
+def cmd_admit(args: argparse.Namespace) -> int:
+    res = collide.check_admission(
+        args.repo,
+        days=args.days,
+        runs_dir=_runs_dir_of(args),
+        name=args.name,
+    )
+    print(f"admission verdict: {res['verdict']} -> {res['artifact']}")
+    gate0 = res["gate0"]
+    if gate0.get("checked"):
+        print(
+            f"  gate0: archived={gate0['is_archived']} locked={gate0['is_locked']} "
+            f"prs={gate0['has_pull_requests_enabled']} policy={gate0['pull_request_creation_policy']} "
+            f"issues={gate0['viewer_can_create_issues']}"
+        )
+    gate1 = res["gate1"]
+    if gate1.get("checked"):
+        print(
+            f"  gate1: sampled={gate1['sampled_prs']} external={gate1['external_prs']} "
+            f"ratio={gate1['external_ratio']:.0%} median_days={gate1['external_median_days']}"
+        )
+    for reason in res["reasons"]:
+        print(f"  - {reason}")
+    return 1 if res["verdict"] == "REJECTED" else 0
 
 
 def cmd_issues(args: argparse.Namespace) -> int:
@@ -585,6 +638,7 @@ def cmd_setup(args: argparse.Namespace) -> int:
         plugin_dir=args.plugin_dir,
         command=args.command_bin,
         python_bin=args.python_bin,
+        uvx=args.uvx,
     )
     if args.json:
         print(json.dumps(res, indent=2, ensure_ascii=False))
@@ -642,7 +696,17 @@ def build_parser() -> argparse.ArgumentParser:
     p_scan.add_argument("--name", required=True)
     p_scan.add_argument(
         "--mode",
-        choices=["claims", "roundtrip", "examples", "callsites", "siblings", "parser_meta", "contracts", "all"],
+        choices=[
+            "claims",
+            "roundtrip",
+            "examples",
+            "callsites",
+            "siblings",
+            "parser_meta",
+            "contracts",
+            "security_io",
+            "all",
+        ],
         default="claims",
     )
     p_scan.add_argument("--tier", choices=["A", "B", "all"], default="A")
@@ -664,7 +728,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_new.add_argument("name")
     p_new.add_argument("--claim", required=True)
     p_new.add_argument("--family", default="roundtrip")
-    p_new.add_argument("--ecosystem", default="python")
+    p_new.add_argument("--ecosystem", choices=["python", "node", "javascript"], default="python")
     p_new.add_argument("--description")
     p_new.add_argument("--out")
     p_new.set_defaults(func=cmd_new_probe)
@@ -762,6 +826,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_falsify.add_argument("--env-var")
     p_falsify.add_argument("--max-depth", type=int, default=3)
     p_falsify.add_argument("--check-vacuity", help="test or probe Python file to audit")
+    p_falsify.add_argument("--check-mock-leak", help="production source file to audit for test-mock branches")
     p_falsify.add_argument("--target-symbol")
     p_falsify.set_defaults(func=cmd_falsify)
 
@@ -782,6 +847,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_bench = sub.add_parser("bench", help="run ContractBench pre-fix recall & post-fix negative control")
     p_bench.add_argument("--cases")
     p_bench.add_argument("--case")
+    p_bench.add_argument("--repos-root", help="directory holding the benchmark repo checkouts (or BUG_VET_REPOS_ROOT)")
     p_bench.add_argument("--json-out")
     p_bench.add_argument("--markdown-out")
     p_bench.set_defaults(func=cmd_bench)
@@ -791,6 +857,16 @@ def build_parser() -> argparse.ArgumentParser:
     p_gate.add_argument("--require-verification", action="store_true")
     p_gate.add_argument("--require-collision", action="store_true")
     p_gate.set_defaults(func=cmd_gate)
+
+    p_admit = sub.add_parser(
+        "admit",
+        parents=[runs_parent],
+        help="Gate 0+1 admission audit: is this repo actually open to outside PRs?",
+    )
+    p_admit.add_argument("repo")
+    p_admit.add_argument("--days", type=int, default=30)
+    p_admit.add_argument("--name")
+    p_admit.set_defaults(func=cmd_admit)
 
     p_issues = sub.add_parser("issues", parents=[runs_parent], help="list open unclaimed GitHub issues")
     p_issues.add_argument("repo")
@@ -819,6 +895,11 @@ def build_parser() -> argparse.ArgumentParser:
     p_setup.add_argument("--project-dir")
     p_setup.add_argument("--plugin-dir", help="target directory for installing the Antigravity plugin bundle")
     p_setup.add_argument("--command-bin", default="bug-vet")
+    p_setup.add_argument(
+        "--uvx",
+        action="store_true",
+        help="emit `uvx bug-vet mcp` (uvx-run from PyPI, no pre-install)",
+    )
     p_setup.add_argument("--python-bin", help="Python interpreter path baked into Antigravity hooks.json")
     p_setup.add_argument("--json", action="store_true")
     p_setup.set_defaults(func=cmd_setup)

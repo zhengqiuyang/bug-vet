@@ -91,6 +91,26 @@ def test_setup_preview_and_safe_project_apply(tmp_path: Path) -> None:
     assert (tmp_path / ".agents" / "plugins" / "bug-vet" / "plugin.json").is_file()
 
 
+def test_setup_uvx_shortcut_emits_uvx_command(tmp_path: Path) -> None:
+    proc = subprocess.run(
+        [_bin_path("bug-vet"), "setup", "--uvx", "--json"],
+        cwd=str(tmp_path),
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        timeout=15,
+    )
+    assert proc.returncode == 0
+    data = json.loads(proc.stdout)
+    for name in ("claude", "cursor", "codex", "dsh", "antigravity"):
+        cfg = data["configs"][name]
+        if cfg["format"] == "json":
+            entry = cfg["payload"]["mcpServers"]["bug-vet"] if name != "antigravity" else cfg["payload"]["mcpServers"]["bug-vet-mcp"]
+            assert entry["command"] == "uvx"
+            assert entry["args"] == ["bug-vet", "mcp"]
+
+
 def _run_hook(hook_cmd: str, cwd: Path, payload: dict, *, extra_env: dict[str, str] | None = None) -> dict:
     shell_cmd = ["cmd", "/c", hook_cmd] if os.name == "nt" else ["sh", "-c", hook_cmd]
     env = os.environ.copy()
@@ -445,6 +465,106 @@ def test_cli_ledger_promote_and_manual_add(tmp_path: Path) -> None:
     assert "added ob-man-1" in added.stdout
     state = json.loads((runs_dir / "prom" / "ledger.json").read_text(encoding="utf-8"))
     assert len(state["obligations"]) == 2
+
+
+def _admission_fake(monkeypatch, repository: dict, nodes: list[dict], members: tuple[str, ...] = ("maintainer",)):
+    calls: list[tuple] = []
+
+    def fake(*args: str):
+        calls.append(args)
+        if args[1] == "graphql":
+            joined = " ".join(args)
+            if "hasPullRequestsEnabled" in joined:
+                return {"data": {"repository": repository}}
+            return {"data": {"search": {"nodes": nodes}}}
+        if args[1].startswith("orgs/"):
+            return [{"login": member} for member in members]
+        raise AssertionError(f"unexpected gh call: {args!r}")
+
+    monkeypatch.setattr(collide, "_gh_json", fake)
+    return calls
+
+
+def _repo_info(**overrides) -> dict:
+    data = {
+        "nameWithOwner": "owner/repo",
+        "isArchived": False,
+        "isLocked": False,
+        "hasPullRequestsEnabled": True,
+        "pullRequestCreationPolicy": "ALL",
+        "viewerCanCreateIssues": True,
+        "interactionAbility": {"limit": None},
+    }
+    data.update(overrides)
+    return data
+
+
+def _pr(number: int, author: str, *, merged_by: str = "maintainer", latency_days: int = 2) -> dict:
+    return {
+        "number": number,
+        "title": f"pr {number}",
+        "author": {"login": author},
+        "mergedBy": {"login": merged_by},
+        "createdAt": "2026-11-20T00:00:00Z",
+        "mergedAt": f"2026-11-{20 + latency_days:02d}T00:00:00Z",
+    }
+
+
+def test_admission_gate0_rejects_collaborators_only_and_archived(monkeypatch, tmp_path: Path) -> None:
+    _admission_fake(monkeypatch, _repo_info(pullRequestCreationPolicy="COLLABORATORS_ONLY"), [])
+    res = collide.check_admission("owner/repo", runs_dir=tmp_path)
+    assert res["verdict"] == "REJECTED"
+    assert any("pullRequestCreationPolicy" in reason for reason in res["gate0_reasons"])
+    assert Path(res["artifact"]).exists()
+    assert json.loads(Path(res["artifact"]).read_text(encoding="utf-8"))["verdict"] == "REJECTED"
+
+    _admission_fake(monkeypatch, _repo_info(isArchived=True), [])
+    res2 = collide.check_admission("owner/repo", runs_dir=tmp_path, name="archived")
+    assert res2["verdict"] == "REJECTED"
+    assert any("archived" in reason for reason in res2["gate0_reasons"])
+
+
+def test_admission_gate1_employee_sweep_is_rejected(monkeypatch, tmp_path: Path) -> None:
+    nodes = [_pr(i, "maintainer") for i in range(1, 6)]
+    nodes += [_pr(i, "core-dev") for i in range(6, 10)]
+    nodes += [_pr(10, "outsider-1")]
+    _admission_fake(monkeypatch, _repo_info(), nodes)
+    res = collide.check_admission("owner/repo", runs_dir=tmp_path)
+    assert res["verdict"] == "REJECTED"
+    assert res["gate1"]["sampled_prs"] == 10
+    assert res["gate1"]["external_ratio"] == 0.1
+    assert any("below the 20% floor" in reason for reason in res["reasons"])
+
+
+def test_admission_gate1_open_repo_passes_with_ratio_and_median(monkeypatch, tmp_path: Path) -> None:
+    nodes = [_pr(i, "maintainer") for i in range(1, 7)]
+    nodes += [_pr(i, f"outsider-{i}") for i in range(7, 11)]
+    _admission_fake(monkeypatch, _repo_info(), nodes)
+    res = collide.check_admission("owner/repo", runs_dir=tmp_path)
+    assert res["verdict"] == "PASS"
+    assert res["gate1"]["external_ratio"] == 0.4
+    assert res["gate1"]["external_median_days"] == 2.0
+    assert res["gate1"]["external_prs"] == 4
+
+
+def test_admission_cli_and_mcp_surface(monkeypatch, tmp_path: Path, capsys) -> None:
+    from bug_vet import cli, mcp_server
+
+    nodes = [_pr(i, "maintainer") for i in range(1, 7)]
+    nodes += [_pr(i, f"outsider-{i}") for i in range(7, 11)]
+    _admission_fake(monkeypatch, _repo_info(), nodes)
+    code = cli.main(["admit", "owner/repo", "--runs-dir", str(tmp_path), "--name", "cli-admit"])
+    out = capsys.readouterr().out
+    assert code == 0
+    assert "admission verdict: PASS" in out
+    assert "ratio=40%" in out
+
+    payload = mcp_server._handle_gate(
+        {"action": "admit", "repo": "owner/repo", "runs_dir": str(tmp_path), "run": "mcp-admit", "days": 7}
+    )
+    assert payload["verdict"] == "PASS"
+    assert payload["days"] == 7
+    assert payload["gate1"]["external_median_days"] == 2.0
 
 
 def test_collide_handles_missing_gh_gracefully(monkeypatch, tmp_path: Path) -> None:

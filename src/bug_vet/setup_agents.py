@@ -199,9 +199,13 @@ def run_setup(
     command: str = "bug-vet",
     args: list[str] | None = None,
     python_bin: str | None = None,
+    uvx: bool = False,
 ) -> dict[str, Any]:
     """Preview or safely apply project-local MCP configurations or Antigravity plugin bundles."""
     selected = list(SUPPORTED_CLIENTS) if client == "all" else [client]
+    if uvx:
+        command = "uvx"
+        args = ["bug-vet", "mcp"]
     configs = generate_client_configs(command=command, args=args)
     filtered = {name: configs[name] for name in selected}
 
