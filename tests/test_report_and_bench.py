@@ -224,6 +224,61 @@ def test_bench_negative_control_requires_falsified_without_target_hits(monkeypat
     assert res["summary"]["total_falsified_filtered"] == 2
 
 
+def test_bench_negative_control_scopes_target_by_env_var(monkeypatch, tmp_path: Path) -> None:
+    from bug_vet.oracles.base import Candidate
+
+    fake_tree = tmp_path / "tree"
+    fake_tree.mkdir()
+    monkeypatch.setattr(bench, "resolve_repo", lambda raw, root=None: tmp_path)
+    monkeypatch.setattr(bench, "materialize_ref", lambda *a, **kw: fake_tree)
+
+    def fake_collect(tree, *, claim_tier="A"):
+        surviving = [
+            Candidate(
+                oracle="siblings",
+                family="env-asymmetry",
+                file="mod.py",
+                line=20,
+                symbol="dispatch",
+                detail="unrelated surviving bar",
+                confidence="high",
+                evidence={"rule": "env-asymmetry", "env_var": "BAR_API_BASE"},
+            )
+        ]
+        falsified = [
+            {
+                "file": "mod.py",
+                "line": 10,
+                "symbol": "dispatch",
+                "env_var": "FOO_API_BASE",
+                "category": "compensated-upstream",
+                "reason": "compensated",
+            }
+        ]
+        return surviving, falsified
+
+    monkeypatch.setattr(bench, "_collect_discovery_candidates", fake_collect)
+    cases_path = tmp_path / "cases.json"
+    cases_path.write_text(
+        json.dumps(
+            [
+                {
+                    "id": "neg-scoped",
+                    "repo": "repo",
+                    "fix_ref": "a",
+                    "target": {"files": ["mod.py"], "symbol": "dispatch", "env_var": "FOO_API_BASE"},
+                    "expect": "falsified",
+                }
+            ]
+        ),
+        encoding="utf-8",
+    )
+    res = bench.run_benchmark(cases_path, cache_dir=tmp_path / "cache")
+    assert res["cases"][0]["pre_fix"]["target_hits"] == 0
+    assert res["cases"][0]["pre_fix"]["target_falsified"] == 1
+    assert res["summary"]["negative_control_cleared"] == 1
+
+
 def test_bench_skips_missing_repo_and_resolves_slug(tmp_path: Path) -> None:
     cases_path = tmp_path / "cases.json"
     cases_path.write_text(

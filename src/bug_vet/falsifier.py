@@ -80,9 +80,22 @@ def check_upstream_compensation(
             start_defs = narrowed
 
     compensation_sites: list[dict[str, Any]] = []
+    seen_sites: set[tuple[str, str, int, str, str | None]] = set()
     visited_funcs: set[str] = {symbol}
     queue: deque[tuple[str, int]] = deque([(symbol, 0)])
     hops_checked = 0
+
+    def _add_site(site: dict[str, Any]) -> None:
+        key = (
+            str(site.get("direction", "")),
+            str(site.get("file", "")),
+            int(site.get("line", 0)),
+            str(site.get("symbol", "")),
+            site.get("env_var"),
+        )
+        if key not in seen_sites:
+            seen_sites.add(key)
+            compensation_sites.append(site)
 
     # Check direct non-branching setup callees of start_defs (e.g. get_llm_provider called before branches)
     if env_var:
@@ -97,7 +110,7 @@ def check_upstream_compensation(
                         if cname and cname in defs:
                             for c_rel, c_line, c_fn in defs[cname]:
                                 if _env_var_in_node(c_fn, env_var):
-                                    compensation_sites.append(
+                                    _add_site(
                                         {
                                             "direction": "setup-callee",
                                             "file": c_rel,
@@ -118,7 +131,7 @@ def check_upstream_compensation(
                 # mentioning env_var in a *different* elif branch unless env_var appears at setup level
                 # or inside the branch that calls cur_sym.
                 if _caller_compensates_call(caller_fn, cur_sym, env_var):
-                    compensation_sites.append(
+                    _add_site(
                         {
                             "direction": "upstream-caller",
                             "hop": depth + 1,

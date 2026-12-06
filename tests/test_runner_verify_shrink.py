@@ -467,6 +467,8 @@ def test_js_arrow_empty_self_check_is_blocked(tmp_path: Path) -> None:
         "export const CLAIM = 'c-1'\nconst selfCheck = () => {}\n",
         "export const CLAIM = 'c-1'\nconst selfCheck = () => []\n",
         "export const CLAIM = 'c-1'\nconst selfCheck = () => { return []; }\n",
+        "export const CLAIM = 'c-1'\nconst selfCheck = function() {}\n",
+        "export const CLAIM = 'c-1'\nconst selfCheck = async function() { return []; }\n",
     ]
     for source in empty_forms:
         audit = runner.audit_js_probe_source(source)

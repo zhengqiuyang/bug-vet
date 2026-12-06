@@ -206,8 +206,9 @@
       "litellm/llms/huggingface/embedding/handler.py"
     ],
     "target": {
-      "files": ["litellm/llms/huggingface/embedding/handler.py"],
-      "symbol": "embedding"
+      "files": ["litellm/main.py"],
+      "symbol": "embedding",
+      "env_var": "HUGGINGFACE_API_BASE"
     },
     "expect": "falsified",
     "why": "Negative control: the embedding dispatch arm looks env-asymmetric for HUGGINGFACE_API_BASE, but the huggingface embedding handler resolves it in setup; the falsifier must drop the candidate instead of reporting it."

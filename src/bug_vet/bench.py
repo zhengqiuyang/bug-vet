@@ -165,9 +165,37 @@ def _collect_discovery_candidates(tree: Path, *, claim_tier: str = "A") -> tuple
     return deduped, falsified
 
 
-def _matches_target(cand: Candidate, target_files: set[str], target_symbol: str | None) -> bool:
+def _matches_target(
+    cand: Candidate,
+    target_files: set[str],
+    target_symbol: str | None,
+    target_env_var: str | None = None,
+) -> bool:
     norm_file = cand.file.replace("\\", "/")
-    return norm_file in target_files
+    if norm_file not in target_files:
+        return False
+    if target_env_var is not None:
+        if cand.evidence.get("env_var") != target_env_var:
+            return False
+        if target_symbol and cand.symbol != target_symbol:
+            return False
+    return True
+
+
+def _matches_falsified(
+    rec: dict[str, Any],
+    target_files: set[str],
+    target_symbol: str | None,
+    target_env_var: str | None,
+) -> bool:
+    norm_file = str(rec.get("file") or "").replace("\\", "/")
+    if norm_file not in target_files:
+        return False
+    if target_symbol and rec.get("symbol") != target_symbol:
+        return False
+    if target_env_var is not None and rec.get("env_var") != target_env_var:
+        return False
+    return True
 
 
 def _hit_signature(cand: Candidate) -> tuple:
@@ -194,6 +222,7 @@ def _skipped_case(case: dict[str, Any], reason: str) -> dict[str, Any]:
         "pre_fix": {
             "total_candidates": 0,
             "falsified_filtered": 0,
+            "target_falsified": 0,
             "target_hits": 0,
             "has_structural_hit": False,
             "rank_of_first_hit": None,
@@ -232,6 +261,7 @@ def evaluate_case(
     paths = case.get("paths")
     target_files = {f.replace("\\", "/") for f in case["target"]["files"]}
     target_symbol = case["target"].get("symbol")
+    target_env_var = case["target"].get("env_var")
     claim_tier = case.get("claim_tier", "A")
 
     try:
@@ -250,7 +280,14 @@ def evaluate_case(
         if k not in ordered_keys:
             ordered_keys.append(k)
 
-    pre_hits = [c for c in pre_cands if _matches_target(c, target_files, target_symbol)]
+    pre_hits = [
+        c for c in pre_cands if _matches_target(c, target_files, target_symbol, target_env_var)
+    ]
+    target_falsified = sum(
+        1
+        for rec in pre_falsified
+        if _matches_falsified(rec, target_files, target_symbol, target_env_var)
+    )
     first_rank: int | None = None
     if pre_hits:
         first_rank = ordered_keys.index(pre_hits[0].key()) + 1
@@ -277,6 +314,7 @@ def evaluate_case(
         "pre_fix": {
             "total_candidates": len(pre_cands),
             "falsified_filtered": len(pre_falsified),
+            "target_falsified": target_falsified,
             "target_hits": len(pre_hits),
             "has_structural_hit": bool(pre_structural_hits),
             "rank_of_first_hit": first_rank,
@@ -372,7 +410,8 @@ def run_benchmark(
     negative_cleared = sum(
         1
         for r in negative
-        if r["pre_fix"]["falsified_filtered"] > 0 and r["pre_fix"]["target_hits"] == 0
+        if r["pre_fix"].get("target_falsified", r["pre_fix"]["falsified_filtered"]) > 0
+        and r["pre_fix"]["target_hits"] == 0
     )
 
     report = {

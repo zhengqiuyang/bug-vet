@@ -25,6 +25,7 @@
       "pre_fix": {
         "total_candidates": 2,
         "falsified_filtered": 0,
+        "target_falsified": 0,
         "target_hits": 1,
         "has_structural_hit": true,
         "rank_of_first_hit": 1,
@@ -77,6 +78,7 @@
       "pre_fix": {
         "total_candidates": 6,
         "falsified_filtered": 0,
+        "target_falsified": 0,
         "target_hits": 5,
         "has_structural_hit": true,
         "rank_of_first_hit": 1,
@@ -124,6 +126,7 @@
       "pre_fix": {
         "total_candidates": 13,
         "falsified_filtered": 0,
+        "target_falsified": 0,
         "target_hits": 3,
         "has_structural_hit": true,
         "rank_of_first_hit": 2,
@@ -180,6 +183,7 @@
       "pre_fix": {
         "total_candidates": 9,
         "falsified_filtered": 0,
+        "target_falsified": 0,
         "target_hits": 5,
         "has_structural_hit": true,
         "rank_of_first_hit": 1,
@@ -225,6 +229,7 @@
       "pre_fix": {
         "total_candidates": 102,
         "falsified_filtered": 0,
+        "target_falsified": 0,
         "target_hits": 1,
         "has_structural_hit": true,
         "rank_of_first_hit": 1,
@@ -272,6 +277,7 @@
       "pre_fix": {
         "total_candidates": 22,
         "falsified_filtered": 0,
+        "target_falsified": 0,
         "target_hits": 7,
         "has_structural_hit": true,
         "rank_of_first_hit": 3,
@@ -316,6 +322,7 @@
       "pre_fix": {
         "total_candidates": 24,
         "falsified_filtered": 0,
+        "target_falsified": 0,
         "target_hits": 11,
         "has_structural_hit": true,
         "rank_of_first_hit": 1,
@@ -361,6 +368,7 @@
       "pre_fix": {
         "total_candidates": 25,
         "falsified_filtered": 0,
+        "target_falsified": 0,
         "target_hits": 6,
         "has_structural_hit": false,
         "rank_of_first_hit": 7,
@@ -405,6 +413,7 @@
       "pre_fix": {
         "total_candidates": 18,
         "falsified_filtered": 0,
+        "target_falsified": 0,
         "target_hits": 5,
         "has_structural_hit": true,
         "rank_of_first_hit": 1,
@@ -448,6 +457,7 @@
       "pre_fix": {
         "total_candidates": 6,
         "falsified_filtered": 0,
+        "target_falsified": 0,
         "target_hits": 2,
         "has_structural_hit": true,
         "rank_of_first_hit": 1,
@@ -491,6 +501,7 @@
       "pre_fix": {
         "total_candidates": 102,
         "falsified_filtered": 0,
+        "target_falsified": 0,
         "target_hits": 4,
         "has_structural_hit": true,
         "rank_of_first_hit": 2,
@@ -536,6 +547,7 @@
       "pre_fix": {
         "total_candidates": 2,
         "falsified_filtered": 0,
+        "target_falsified": 0,
         "target_hits": 1,
         "has_structural_hit": true,
         "rank_of_first_hit": 1,
@@ -583,6 +595,7 @@
       "pre_fix": {
         "total_candidates": 1,
         "falsified_filtered": 0,
+        "target_falsified": 0,
         "target_hits": 1,
         "has_structural_hit": true,
         "rank_of_first_hit": 1,
@@ -625,6 +638,7 @@
       "pre_fix": {
         "total_candidates": 3,
         "falsified_filtered": 0,
+        "target_falsified": 0,
         "target_hits": 3,
         "has_structural_hit": true,
         "rank_of_first_hit": 1,
@@ -668,6 +682,7 @@
       "pre_fix": {
         "total_candidates": 1,
         "falsified_filtered": 0,
+        "target_falsified": 0,
         "target_hits": 1,
         "has_structural_hit": true,
         "rank_of_first_hit": 1,
@@ -710,6 +725,7 @@
       "pre_fix": {
         "total_candidates": 3,
         "falsified_filtered": 0,
+        "target_falsified": 0,
         "target_hits": 3,
         "has_structural_hit": true,
         "rank_of_first_hit": 1,
@@ -752,6 +768,7 @@
       "pre_fix": {
         "total_candidates": 3,
         "falsified_filtered": 1,
+        "target_falsified": 1,
         "target_hits": 0,
         "has_structural_hit": false,
         "rank_of_first_hit": null,

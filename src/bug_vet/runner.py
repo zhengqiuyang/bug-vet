@@ -53,7 +53,10 @@ _JS_EMPTY_SELF_CHECK_RE = re.compile(
     r"function\s+(?:self_check|selfCheck)\s*\([^)]*\)\s*\{\s*(?:return\s*\[\s*\]\s*;?\s*)?\}"
     r"|"
     r"(?:const|let|var)\s+(?:self_check|selfCheck)\s*=\s*(?:async\s*)?"
-    r"(?:function\s*\([^)]*\)|\([^)]*\)|[A-Za-z_$][\w$]*)\s*=>\s*"
+    r"function\s*\([^)]*\)\s*\{\s*(?:return\s*\[\s*\]\s*;?\s*)?\}"
+    r"|"
+    r"(?:const|let|var)\s+(?:self_check|selfCheck)\s*=\s*(?:async\s*)?"
+    r"(?:\([^)]*\)|[A-Za-z_$][\w$]*)\s*=>\s*"
     r"(?:\{\s*(?:return\s*\[\s*\]\s*;?\s*)?\}|\[\s*\]\s*;?)"
     r")",
     re.DOTALL,

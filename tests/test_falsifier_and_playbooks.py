@@ -268,3 +268,25 @@ def test_vacuity_audit_accepts_extend_augassign_and_async_helper_delegation(tmp_
     )
     res2 = falsifier.audit_test_vacuity(delegated)
     assert res2["vacuous"] is False
+
+
+def test_upstream_compensation_deduplicates_repeated_setup_sites(tmp_path: Path) -> None:
+    (tmp_path / "helper.py").write_text(
+        "import os\n\n"
+        "def resolve_cfg():\n"
+        "    return os.environ.get('FOO_API_BASE')\n",
+        encoding="utf-8",
+    )
+    (tmp_path / "entry.py").write_text(
+        "from helper import resolve_cfg\n\n"
+        "def dispatch(provider):\n"
+        "    resolve_cfg()\n"
+        "    resolve_cfg()\n"
+        "    if provider == 'foo':\n"
+        "        return resolve_cfg()\n"
+        "    return None\n",
+        encoding="utf-8",
+    )
+    res = falsifier.check_upstream_compensation(tmp_path, "dispatch", env_var="FOO_API_BASE")
+    assert res["compensated"] is True
+    assert len(res["compensation_sites"]) == 1

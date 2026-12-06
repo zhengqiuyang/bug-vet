@@ -517,7 +517,12 @@ def cmd_bench(args: argparse.Namespace) -> int:
     for row in res["cases"]:
         pre = row["pre_fix"]
         post = row["post_fix"]
-        tag = "HIT " if pre["recall_at_5"] else "MISS"
+        if row.get("status") == "SKIPPED":
+            tag = "SKIP"
+        elif row.get("expect") == "falsified":
+            tag = "NEG "
+        else:
+            tag = "HIT " if pre["recall_at_5"] else "MISS"
         rank = f"rank={pre['rank_of_first_hit']}" if pre["rank_of_first_hit"] else "rank=-"
         print(
             f"  {tag} {row['id']:32s} {rank:8s} oracles={pre['firing_oracles']} "
