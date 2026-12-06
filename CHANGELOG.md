@@ -41,8 +41,11 @@ probes, and a portable ContractBench.
   the network); `bv_scan` documents `security_io`; `plugin.json` version is
   asserted against `pyproject.toml` and `__init__.__version__`.
 - A missing Node/TypeScript runner is recorded as `ERROR` for that probe without
-  aborting the rest of the run; `npx` uses `--no-install`; empty arrow-function
+  aborting the rest of the run; `npx` uses `--no-install`, `.ts` probes are only
+  auto-listed when a local `bun`/`tsx` exists, and empty arrow-function
   `selfCheck` forms are rejected as `CHECKER_BUG`.
+- The production mock-leak audit recognizes generic `*Client` / `*Session`
+  classes (and `mcp` SDKs), with the duplicate `MagicMock` entry removed.
 - `security_io` rules use generic structural patterns instead of
   repository-specific identifiers; benchmark repos now point at standard
   upstream names and merged `origin/main` SHAs.

@@ -438,6 +438,30 @@ def test_ts_runner_command_uses_no_install_npx(monkeypatch) -> None:
     assert runner.ts_runner_command() == [npx, "--no-install", "tsx"]
 
 
+def test_ts_probes_listed_only_with_local_ts_runner(monkeypatch, tmp_path: Path) -> None:
+    probes = tmp_path / "runs" / "ts-run" / "probes"
+    probes.mkdir(parents=True)
+    (probes / "a.ts").write_text("const value = 1\n", encoding="utf-8")
+    (probes / "b.mjs").write_text("console.log('x')\n", encoding="utf-8")
+
+    monkeypatch.setattr(runner.shutil, "which", lambda name: None)
+    assert [probe.name for probe in runner.list_probes(probes.parent)] == ["b.mjs"]
+
+    monkeypatch.setattr(
+        runner.shutil,
+        "which",
+        lambda name: "C:/tools/npx.exe" if name == "npx" else None,
+    )
+    assert [probe.name for probe in runner.list_probes(probes.parent)] == ["b.mjs"]
+
+    monkeypatch.setattr(
+        runner.shutil,
+        "which",
+        lambda name: "C:/tools/tsx.exe" if name == "tsx" else None,
+    )
+    assert [probe.name for probe in runner.list_probes(probes.parent)] == ["a.ts", "b.mjs"]
+
+
 def test_js_arrow_empty_self_check_is_blocked(tmp_path: Path) -> None:
     empty_forms = [
         "export const CLAIM = 'c-1'\nconst selfCheck = () => {}\n",

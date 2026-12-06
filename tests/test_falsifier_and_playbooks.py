@@ -211,6 +211,18 @@ def test_audit_mock_leak_in_prod_detects_and_clears(tmp_path: Path) -> None:
     assert res["findings"][0]["kind"] == "mock-leak-in-prod"
     assert res["findings"][0]["line"] == 4
 
+    generic = tmp_path / "generic_client.py"
+    generic.write_text(
+        "def fetch(client, url):\n"
+        "    if isinstance(client, AcmeWidgetClient):\n"
+        "        return client.get(url)\n"
+        "    return None\n",
+        encoding="utf-8",
+    )
+    generic_res = falsifier.audit_mock_leak_in_prod(generic)
+    assert generic_res["leak"] is True
+    assert generic_res["findings"][0]["checked"] == "AcmeWidgetClient"
+
     clean = tmp_path / "clean.py"
     clean.write_text(
         "def fetch(client, url):\n"

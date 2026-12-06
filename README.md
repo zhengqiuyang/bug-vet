@@ -29,7 +29,9 @@ Zero runtime dependencies, Python 3.10+, stdlib-only MCP server. Everything runs
 ## Quickstart
 
 ```bash
-# From PyPI, or run without installing:
+# From GitHub (works while the PyPI release is pending):
+pip install "git+https://github.com/zhengqiuyang/bug-vet.git"
+# Once published to PyPI:
 pip install bug-vet
 # uvx bug-vet mcp
 

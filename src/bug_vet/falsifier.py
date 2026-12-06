@@ -663,6 +663,11 @@ def audit_probe_source(source: str, *, filename: str = "<memory>") -> dict[str, 
     }
 
 
+def _is_client_type_name(name: str) -> bool:
+    """Known client classes plus the generic ``*Client`` / ``*Session`` naming convention."""
+    return name in _CLIENT_TYPE_NAMES or name.endswith(("Client", "Session"))
+
+
 def _isinstance_client_or_mock(call: ast.Call) -> tuple[str, str] | None:
     if not isinstance(call.func, ast.Name) or call.func.id != "isinstance" or len(call.args) != 2:
         return None
@@ -671,12 +676,12 @@ def _isinstance_client_or_mock(call: ast.Call) -> tuple[str, str] | None:
         checked = classinfo.id
         if checked in _MOCK_TYPE_NAMES:
             return ("mock", checked)
-        if checked in _CLIENT_TYPE_NAMES:
+        if _is_client_type_name(checked):
             return ("client", checked)
     if isinstance(classinfo, ast.Attribute):
         if classinfo.attr in _MOCK_TYPE_NAMES:
             return ("mock", ast.unparse(classinfo))
-        if classinfo.attr in _CLIENT_TYPE_NAMES:
+        if _is_client_type_name(classinfo.attr):
             return ("client", ast.unparse(classinfo))
     return None
 

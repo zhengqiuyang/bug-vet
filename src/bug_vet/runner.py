@@ -122,6 +122,16 @@ def js_runner_available() -> bool:
     return shutil.which("node") is not None
 
 
+def ts_runner_available() -> bool:
+    """True when a local ``bun`` or ``tsx`` binary can execute a ``.ts`` probe.
+
+    ``npx --no-install tsx`` is kept as an explicit argv fallback, but a probe is
+    only auto-listed when a local runner exists; otherwise npx may resolve
+    nothing (or prompt) and a directory of ``.ts`` files should not fail the run.
+    """
+    return shutil.which("bun") is not None or shutil.which("tsx") is not None
+
+
 def ts_runner_command() -> list[str] | None:
     """Return the argv prefix for a TypeScript probe, or ``None`` when unavailable."""
     bun = shutil.which("bun")
@@ -178,7 +188,7 @@ def list_probes(run_path: Path) -> list[Path]:
     probes_dir = run_path / "probes"
     if not probes_dir.is_dir():
         return []
-    suffixes = (*_PROBE_SUFFIXES, *_TS_SUFFIXES) if ts_runner_command() else _PROBE_SUFFIXES
+    suffixes = (*_PROBE_SUFFIXES, *_TS_SUFFIXES) if ts_runner_available() else _PROBE_SUFFIXES
     probes = [path for path in probes_dir.iterdir() if path.is_file() and path.suffix.lower() in suffixes]
     return sorted(probes, key=lambda path: path.name)
 
