@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -467,6 +468,17 @@ def test_cli_ledger_promote_and_manual_add(tmp_path: Path) -> None:
     assert len(state["obligations"]) == 2
 
 
+def test_release_versions_are_consistent() -> None:
+    from bug_vet import __version__
+
+    root = Path(__file__).resolve().parents[1]
+    pyproject = (root / "pyproject.toml").read_text(encoding="utf-8")
+    match = re.search(r'^version\s*=\s*"([^"]+)"', pyproject, re.MULTILINE)
+    assert match is not None
+    plugin = json.loads((root / "src" / "bug_vet" / "plugin" / "plugin.json").read_text(encoding="utf-8"))
+    assert match.group(1) == __version__ == plugin["version"] == "0.5.0"
+
+
 def _admission_fake(monkeypatch, repository: dict, nodes: list[dict], members: tuple[str, ...] = ("maintainer",)):
     calls: list[tuple] = []
 
@@ -522,6 +534,27 @@ def test_admission_gate0_rejects_collaborators_only_and_archived(monkeypatch, tm
     res2 = collide.check_admission("owner/repo", runs_dir=tmp_path, name="archived")
     assert res2["verdict"] == "REJECTED"
     assert any("archived" in reason for reason in res2["gate0_reasons"])
+
+
+def test_admission_issues_disabled_is_caution_not_rejection(monkeypatch, tmp_path: Path) -> None:
+    nodes = [_pr(i, "maintainer") for i in range(1, 7)]
+    nodes += [_pr(i, f"outsider-{i}") for i in range(7, 11)]
+    _admission_fake(monkeypatch, _repo_info(viewerCanCreateIssues=False), nodes)
+    res = collide.check_admission("owner/repo", runs_dir=tmp_path)
+    assert res["verdict"] == "CAUTION"
+    assert res["gate0_reasons"] == []
+    assert res["gate0"]["viewer_can_create_issues"] is False
+    assert any("viewer cannot create issues" in reason for reason in res["reasons"])
+
+
+def test_admission_bot_merge_queue_does_not_drop_human_prs(monkeypatch, tmp_path: Path) -> None:
+    nodes = [_pr(i, f"outsider-{i}", merged_by="github-actions[bot]") for i in range(1, 11)]
+    _admission_fake(monkeypatch, _repo_info(), nodes)
+    res = collide.check_admission("owner/repo", runs_dir=tmp_path)
+    assert res["gate1"]["sampled_prs"] == 10
+    assert res["gate1"]["external_prs"] == 10
+    assert res["gate1"]["external_ratio"] == 1.0
+    assert res["verdict"] == "PASS"
 
 
 def test_admission_gate1_employee_sweep_is_rejected(monkeypatch, tmp_path: Path) -> None:

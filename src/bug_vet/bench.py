@@ -369,7 +369,11 @@ def run_benchmark(
     structural_hits = sum(1 for r in positive if r["pre_fix"].get("has_structural_hit"))
     cleared = sum(1 for r in positive if r["post_fix"]["cleared"])
     total_falsified = sum(r["pre_fix"]["falsified_filtered"] for r in evaluated)
-    negative_cleared = sum(1 for r in negative if r["pre_fix"]["falsified_filtered"] > 0)
+    negative_cleared = sum(
+        1
+        for r in negative
+        if r["pre_fix"]["falsified_filtered"] > 0 and r["pre_fix"]["target_hits"] == 0
+    )
 
     report = {
         "top_k": TOP_K,

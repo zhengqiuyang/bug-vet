@@ -385,6 +385,81 @@ def test_node_probe_without_self_check_is_checker_bug(tmp_path: Path) -> None:
     assert any(b["kind"] == "vacuous-probe" for b in g["blockers"])
 
 
+def test_probe_runner_missing_does_not_abort_remaining_probes(monkeypatch, tmp_path: Path) -> None:
+    runs_dir = tmp_path / "runs"
+    probes = runs_dir / "mixed-run" / "probes"
+    probes.mkdir(parents=True)
+    (probes / "p_ok.py").write_text(
+        'CLAIM = "c-ok"\n'
+        "def self_check():\n"
+        "    if 1 != 1:\n"
+        "        return ['broken']\n"
+        "    return []\n"
+        "def check(failures):\n"
+        "    if 1 == 2:\n"
+        "        failures.append('never')\n"
+        "def main():\n"
+        "    failures = []\n"
+        "    check(failures)\n"
+        "    return 1 if failures else 0\n"
+        "if __name__ == '__main__':\n"
+        "    raise SystemExit(main())\n",
+        encoding="utf-8",
+    )
+    (probes / "p_node.mjs").write_text(
+        "export const CLAIM = 'c-node'\n"
+        "function selfCheck() { if (1 !== 1) return ['broken']; return [] }\n"
+        "console.log('PASS')\n",
+        encoding="utf-8",
+    )
+
+    real_argv = runner._probe_argv
+
+    def fake_argv(probe: Path, interpreter: str, runtime: str) -> list[str]:
+        if probe.suffix == ".mjs":
+            raise RuntimeError("node is not on PATH; cannot execute .mjs probes")
+        return real_argv(probe, interpreter, runtime)
+
+    monkeypatch.setattr(runner, "_probe_argv", fake_argv)
+    res = runner.run_probes("mixed-run", runs_dir=runs_dir, python=sys.executable, cwd=tmp_path)
+    verdicts = {row["probe"]: row["verdict"] for row in res["results"]}
+    assert verdicts == {"p_node.mjs": "ERROR", "p_ok.py": "PASS"}
+    node_row = next(row for row in res["results"] if row["probe"] == "p_node.mjs")
+    assert "cannot execute probe" in node_row["output"]
+
+
+def test_ts_runner_command_uses_no_install_npx(monkeypatch) -> None:
+    npx = "C:/tools/npx.exe"
+
+    def fake_which(name: str) -> str | None:
+        return npx if name == "npx" else None
+
+    monkeypatch.setattr(runner.shutil, "which", fake_which)
+    assert runner.ts_runner_command() == [npx, "--no-install", "tsx"]
+
+
+def test_js_arrow_empty_self_check_is_blocked(tmp_path: Path) -> None:
+    empty_forms = [
+        "export const CLAIM = 'c-1'\nconst selfCheck = () => {}\n",
+        "export const CLAIM = 'c-1'\nconst selfCheck = () => []\n",
+        "export const CLAIM = 'c-1'\nconst selfCheck = () => { return []; }\n",
+    ]
+    for source in empty_forms:
+        audit = runner.audit_js_probe_source(source)
+        assert audit["blocking"] is True, source
+        assert audit["blocking_findings"][0]["kind"] == "empty-self-check"
+
+    non_empty = "const selfCheck = () => { if (1 !== 1) return ['bad']; return [] }\n"
+    assert runner.audit_js_probe_source(non_empty)["blocking"] is False
+
+    probes = tmp_path / "runs" / "arrow-run" / "probes"
+    probes.mkdir(parents=True)
+    for index, source in enumerate(empty_forms):
+        (probes / f"p_arrow_{index}.mjs").write_text(source, encoding="utf-8")
+    res = runner.run_probes("arrow-run", runs_dir=tmp_path / "runs", python=sys.executable, cwd=tmp_path)
+    assert [row["verdict"] for row in res["results"]] == ["CHECKER_BUG"] * len(empty_forms)
+
+
 def test_scaffold_node_probe_template(tmp_path: Path) -> None:
     target = runner.scaffold_probe(
         "scaffold-node",

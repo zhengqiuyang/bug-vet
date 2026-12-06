@@ -24,7 +24,7 @@
 | 11 | `headroom-ws-reregister` | `headroom` | **HIT** | 2 | `claims, contracts` | 102 | 0 | YES (-1) |
 | 12 | `testsprite-testlist-junit` | `testsprite-cli` | **HIT** | 1 | `siblings` | 2 | 0 | YES (-1) |
 | 13 | `lightrag-path-nul` | `LightRAG` | **HIT** | 1 | `security_io` | 1 | 0 | YES (-1) |
-| 14 | `openjarvis-skill-path-escape` | `OpenJarvis-skillpath` | **HIT** | 1 | `security_io` | 3 | 0 | YES (-3) |
+| 14 | `openjarvis-path-join-escape` | `OpenJarvis` | **HIT** | 1 | `security_io` | 3 | 0 | YES (-3) |
 | 15 | `dsh-market-cross-origin-headers` | `dsh-market` | **HIT** | 1 | `security_io` | 1 | 0 | YES (-1) |
-| 16 | `chrome-devtools-wsheaders-log` | `chrome-devtools-mcp-wsheaders` | **HIT** | 1 | `security_io` | 3 | 0 | YES (-2) |
-| 17 | `litellm-hf-api-base-compensated` | `litellm` | **NEG** | 1 | `claims, siblings` | 3 | 1 | n/a (falsifier dropped 1) |
+| 16 | `chrome-devtools-wsheaders-log` | `chrome-devtools-mcp` | **HIT** | 1 | `security_io` | 3 | 0 | YES (-2) |
+| 17 | `litellm-hf-api-base-compensated` | `litellm` | **NEG** | - | `-` | 3 | 1 | n/a (falsifier dropped 1) |

@@ -162,7 +162,7 @@ def _gate0_reasons(repository: dict) -> tuple[list[str], list[str]]:
     if isinstance(policy, str) and policy != "ALL":
         hard.append(f"pullRequestCreationPolicy is {policy}")
     if repository.get("viewerCanCreateIssues") is False:
-        hard.append("viewer cannot create issues")
+        caution.append("viewer cannot create issues; PR-only contribution may still be open")
 
     interaction = repository.get("interactionAbility")
     limit = interaction.get("limit") if isinstance(interaction, dict) else None
@@ -214,7 +214,9 @@ def _gate1_metrics(repo: str, nodes: list[dict], *, days: int) -> dict:
     for node in nodes:
         author = _login(node.get("author"))
         merger = _login(node.get("mergedBy"))
-        if not author or is_bot_login(author) or is_bot_login(merger):
+        # A merge queue / bot account is a normal way for a maintainer to land a
+        # human PR; only the author identity decides whether the PR is external.
+        if not author or is_bot_login(author):
             continue
         internal = (
             author in members

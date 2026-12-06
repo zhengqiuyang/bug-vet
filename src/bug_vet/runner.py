@@ -49,7 +49,13 @@ _JS_SELF_CHECK_ASSIGN_RE = re.compile(
     re.MULTILINE,
 )
 _JS_EMPTY_SELF_CHECK_RE = re.compile(
-    r"function\s+(?:self_check|selfCheck)\s*\([^)]*\)\s*\{\s*(?:return\s*\[\s*\]\s*;?\s*)?\}",
+    r"(?:"
+    r"function\s+(?:self_check|selfCheck)\s*\([^)]*\)\s*\{\s*(?:return\s*\[\s*\]\s*;?\s*)?\}"
+    r"|"
+    r"(?:const|let|var)\s+(?:self_check|selfCheck)\s*=\s*(?:async\s*)?"
+    r"(?:function\s*\([^)]*\)|\([^)]*\)|[A-Za-z_$][\w$]*)\s*=>\s*"
+    r"(?:\{\s*(?:return\s*\[\s*\]\s*;?\s*)?\}|\[\s*\]\s*;?)"
+    r")",
     re.DOTALL,
 )
 
@@ -126,7 +132,8 @@ def ts_runner_command() -> list[str] | None:
         return [tsx]
     npx = shutil.which("npx")
     if npx:
-        return [npx, "tsx"]
+        # --no-install fails fast instead of prompting/installing tsx interactively.
+        return [npx, "--no-install", "tsx"]
     return None
 
 
@@ -276,8 +283,26 @@ def execute_probes(
             continue
 
         try:
+            argv = _probe_argv(probe, interpreter, runtime)
+        except RuntimeError as exc:
+            results.append(
+                {
+                    "probe": probe.name,
+                    "claim": claim_id,
+                    "obligation_id": ob_id,
+                    "has_self_check": self_checked,
+                    "exit_code": None,
+                    "verdict": "ERROR",
+                    "output": f"cannot execute probe: {exc}"[-4000:],
+                    "vacuity_issues": [],
+                    "runtime": runtime,
+                }
+            )
+            continue
+
+        try:
             completed = subprocess.run(
-                _probe_argv(probe, interpreter, runtime),
+                argv,
                 cwd=str(exec_cwd),
                 env=env,
                 capture_output=True,

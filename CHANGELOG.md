@@ -33,6 +33,22 @@ probes, and a portable ContractBench.
   of crashing, four new security cases plus a falsifier negative control, and
   `setup --uvx` for `uvx bug-vet mcp`.
 
+### Fixed
+
+- `admit` no longer drops human PRs merged by a bot/merge queue, and a disabled
+  Issues tab is a caution instead of a Gate 0 hard rejection (PRs may still be open).
+- `bv_verify` declares `openWorldHint: true` (its `--pip-version` path reaches
+  the network); `bv_scan` documents `security_io`; `plugin.json` version is
+  asserted against `pyproject.toml` and `__init__.__version__`.
+- A missing Node/TypeScript runner is recorded as `ERROR` for that probe without
+  aborting the rest of the run; `npx` uses `--no-install`; empty arrow-function
+  `selfCheck` forms are rejected as `CHECKER_BUG`.
+- `security_io` rules use generic structural patterns instead of
+  repository-specific identifiers; benchmark repos now point at standard
+  upstream names and merged `origin/main` SHAs.
+- Negative-control credit requires `falsified_filtered > 0` **and**
+  `target_hits == 0`.
+
 ### Changed
 
 - `runner.execute_probes()` statically audits every probe before execution:

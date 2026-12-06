@@ -615,11 +615,11 @@
       }
     },
     {
-      "id": "openjarvis-skill-path-escape",
-      "repo": "OpenJarvis-skillpath",
-      "fix_ref": "54c61dc",
-      "parent_ref": "54c61dc^",
-      "why": "SkillManageTool joins the user-supplied skill name onto the skills directory with no separator, traversal, or confinement check.",
+      "id": "openjarvis-path-join-escape",
+      "repo": "OpenJarvis",
+      "fix_ref": "6e5110e06ef539dc95ce5d226f8023609774b519",
+      "parent_ref": "6e5110e06ef539dc95ce5d226f8023609774b519^",
+      "why": "The managed-tool base class joins the user-supplied name onto its managed directory with no separator, traversal, or confinement check.",
       "status": "evaluated",
       "expect": "hit",
       "pre_fix": {
@@ -701,10 +701,10 @@
     },
     {
       "id": "chrome-devtools-wsheaders-log",
-      "repo": "chrome-devtools-mcp-wsheaders",
-      "fix_ref": "92899aa",
-      "parent_ref": "92899aa^",
-      "why": "redactConnectOptionsForLogging redacts top-level headers but spreads wsOptions through, so wsOptions.headers reach connection logs unredacted.",
+      "repo": "chrome-devtools-mcp",
+      "fix_ref": "51306a408dc95af92b313ff870bd435a6c4337e3",
+      "parent_ref": "51306a408dc95af92b313ff870bd435a6c4337e3^",
+      "why": "The connection-options redactor handles top-level headers but spreads nested connection options through, so nested header maps reach connection logs unredacted.",
       "status": "evaluated",
       "expect": "hit",
       "pre_fix": {
@@ -723,7 +723,7 @@
           "file": "src/utils/logger.ts",
           "line": 74,
           "symbol": "redactUrlForLogging",
-          "detail": "redactUrlForLogging spreads the options object and redacts only one field; nested credential holders (e.g. wsOptions.headers) pass through to logs",
+          "detail": "redactUrlForLogging spreads the options object and redacts top-level headers only; nested credential holders pass through to logs",
           "confidence": "medium",
           "evidence": {
             "rule": "partial-redaction-spread"
@@ -752,38 +752,19 @@
       "pre_fix": {
         "total_candidates": 3,
         "falsified_filtered": 1,
-        "target_hits": 3,
-        "has_structural_hit": true,
-        "rank_of_first_hit": 1,
-        "recall_at_5": true,
-        "firing_oracles": [
-          "claims",
-          "siblings"
-        ],
-        "top_hit": {
-          "oracle": "siblings",
-          "family": "sibling-asymmetry",
-          "file": "litellm/main.py",
-          "line": 7570,
-          "symbol": "embedding",
-          "detail": "branch in embedding reads MISTRAL_API_KEY and passes api_base without reading MISTRAL_API_BASE, unlike sibling branches (18 read *_API_BASE and MISTRAL_API_BASE exists elsewhere)",
-          "confidence": "medium",
-          "evidence": {
-            "rule": "env-asymmetry",
-            "env_var": "MISTRAL_API_BASE",
-            "peer_env": "MISTRAL_API_KEY",
-            "provider_prefix": "mistral",
-            "sibling_base_arms": 18
-          },
-          "playbook_id": "sibling-asymmetry"
-        }
+        "target_hits": 0,
+        "has_structural_hit": false,
+        "rank_of_first_hit": null,
+        "recall_at_5": false,
+        "firing_oracles": [],
+        "top_hit": null
       },
       "post_fix": {
         "total_candidates": 3,
         "falsified_filtered": 1,
         "cleared_signatures": 0,
-        "remaining_signatures": 1,
-        "same_rule_hits": 1,
+        "remaining_signatures": 0,
+        "same_rule_hits": 0,
         "cleared": false,
         "fully_cleared": false
       }

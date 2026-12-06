@@ -161,16 +161,16 @@
     "why": "validate_file_path_security rejects '..' and confines via is_relative_to but never rejects an embedded NUL; Path/open() then raises or truncates the name."
   },
   {
-    "id": "openjarvis-skill-path-escape",
-    "repo": "OpenJarvis-skillpath",
-    "fix_ref": "54c61dc",
-    "parent_ref": "54c61dc^",
+    "id": "openjarvis-path-join-escape",
+    "repo": "OpenJarvis",
+    "fix_ref": "6e5110e06ef539dc95ce5d226f8023609774b519",
+    "parent_ref": "6e5110e06ef539dc95ce5d226f8023609774b519^",
     "paths": ["src/openjarvis/tools/skill_manage.py"],
     "target": {
       "files": ["src/openjarvis/tools/skill_manage.py"],
       "symbol": "_create"
     },
-    "why": "SkillManageTool joins the user-supplied skill name onto the skills directory with no separator, traversal, or confinement check."
+    "why": "The managed-tool base class joins the user-supplied name onto its managed directory with no separator, traversal, or confinement check."
   },
   {
     "id": "dsh-market-cross-origin-headers",
@@ -186,15 +186,15 @@
   },
   {
     "id": "chrome-devtools-wsheaders-log",
-    "repo": "chrome-devtools-mcp-wsheaders",
-    "fix_ref": "92899aa",
-    "parent_ref": "92899aa^",
+    "repo": "chrome-devtools-mcp",
+    "fix_ref": "51306a408dc95af92b313ff870bd435a6c4337e3",
+    "parent_ref": "51306a408dc95af92b313ff870bd435a6c4337e3^",
     "paths": ["src/utils/logger.ts"],
     "target": {
       "files": ["src/utils/logger.ts"],
       "symbol": "redactConnectOptionsForLogging"
     },
-    "why": "redactConnectOptionsForLogging redacts top-level headers but spreads wsOptions through, so wsOptions.headers reach connection logs unredacted."
+    "why": "The connection-options redactor handles top-level headers but spreads nested connection options through, so nested header maps reach connection logs unredacted."
   },
   {
     "id": "litellm-hf-api-base-compensated",
@@ -206,7 +206,7 @@
       "litellm/llms/huggingface/embedding/handler.py"
     ],
     "target": {
-      "files": ["litellm/main.py"],
+      "files": ["litellm/llms/huggingface/embedding/handler.py"],
       "symbol": "embedding"
     },
     "expect": "falsified",

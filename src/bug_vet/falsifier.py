@@ -378,6 +378,7 @@ THIRD_PARTY_CLIENT_ROOTS = frozenset(
         "grpc",
         "boto3",
         "google",
+        "mcp",
     }
 )
 
@@ -394,7 +395,7 @@ _CLIENT_TYPE_NAMES = frozenset(
         "AsyncHTTPClient",
     }
 )
-_MOCK_TYPE_NAMES = frozenset({"AsyncMock", "MagicMock", "Mock", "NonCallableMock", "MagicMock"})
+_MOCK_TYPE_NAMES = frozenset({"AsyncMock", "MagicMock", "Mock", "NonCallableMock"})
 
 
 def _fake_client_warnings(tree: ast.Module) -> list[dict[str, Any]]:

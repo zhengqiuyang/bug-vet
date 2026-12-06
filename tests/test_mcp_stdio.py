@@ -41,8 +41,10 @@ def test_all_tools_declare_complete_mcp_annotations() -> None:
         "openWorldHint": False,
     }
     assert by_name["bv_gate"]["openWorldHint"] is True
+    assert by_name["bv_verify"]["openWorldHint"] is True
+    assert "security_io" in next(tool for tool in mcp_server.TOOLS if tool["name"] == "bv_scan")["description"]
     assert by_name["bv_scan"]["destructiveHint"] is False
-    for name in ("bv_probe", "bv_shrink", "bv_verify"):
+    for name in ("bv_probe", "bv_shrink"):
         assert by_name[name]["readOnlyHint"] is False
         assert by_name[name]["destructiveHint"] is False
         assert by_name[name]["openWorldHint"] is False

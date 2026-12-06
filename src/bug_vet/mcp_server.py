@@ -27,7 +27,7 @@ TOOLS: list[dict[str, Any]] = [
         "name": "bv_scan",
         "description": (
             "Run contract or structural discovery scans (claims, roundtrip, examples, "
-            "callsites, siblings, parser_meta, contracts, or all) into a run directory."
+            "callsites, siblings, parser_meta, contracts, security_io, or all) into a run directory."
         ),
         "inputSchema": {
             "type": "object",
@@ -279,7 +279,7 @@ TOOL_ANNOTATIONS: dict[str, dict[str, bool]] = {
         "readOnlyHint": False,
         "destructiveHint": False,
         "idempotentHint": False,
-        "openWorldHint": False,
+        "openWorldHint": True,
     },
     "bv_ledger": {
         "readOnlyHint": False,

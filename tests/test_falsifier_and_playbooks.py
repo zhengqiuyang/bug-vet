@@ -182,6 +182,19 @@ def test_fake_third_party_client_is_a_warning_not_vacuity(tmp_path: Path) -> Non
     res2 = falsifier.audit_test_vacuity(checked)
     assert res2["warnings"] == []
 
+    mcp_fake = tmp_path / "test_mcp_fake.py"
+    mcp_fake.write_text(
+        "import mcp\n\n"
+        "class FakeServer:\n"
+        "    def run(self):\n"
+        "        return None\n\n"
+        "def test_server():\n"
+        "    assert FakeServer().run() is None\n",
+        encoding="utf-8",
+    )
+    res3 = falsifier.audit_test_vacuity(mcp_fake)
+    assert any(item["kind"] == "fake-third-party-client" for item in res3["warnings"])
+
 
 def test_audit_mock_leak_in_prod_detects_and_clears(tmp_path: Path) -> None:
     prod = tmp_path / "client.py"

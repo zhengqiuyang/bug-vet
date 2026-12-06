@@ -259,11 +259,11 @@ def test_security_io_path_rules_detect_and_clear(tmp_path: Path) -> None:
         "    if not str(Path(candidate).resolve()).startswith(text):\n"
         "        raise ValueError('escape')\n"
         "    return candidate\n\n"
-        "class Skills:\n"
-        "    def __init__(self, skills_dir):\n"
-        "        self._skills_dir = Path(skills_dir)\n"
+        "class Assets:\n"
+        "    def __init__(self, assets_dir):\n"
+        "        self._assets_dir = Path(assets_dir)\n"
         "    def _load(self, name):\n"
-        "        path = self._skills_dir / f'{name}.toml'\n"
+        "        path = self._assets_dir / f'{name}.toml'\n"
         "        return path.read_text()\n",
         encoding="utf-8",
     )
@@ -286,16 +286,16 @@ def test_security_io_path_rules_detect_and_clear(tmp_path: Path) -> None:
         "    if not resolved.is_relative_to(Path(base).resolve()):\n"
         "        raise ValueError('escape')\n"
         "    return candidate\n\n"
-        "class Skills:\n"
-        "    def __init__(self, skills_dir):\n"
-        "        self._skills_dir = Path(skills_dir)\n"
-        "    def _skill_path(self, name):\n"
+        "class Assets:\n"
+        "    def __init__(self, assets_dir):\n"
+        "        self._assets_dir = Path(assets_dir)\n"
+        "    def _asset_path(self, name):\n"
         "        if not name or '/' in name or '\\\\' in name or '..' in name:\n"
         "            return None\n"
-        "        path = (self._skills_dir / f'{name}.toml').resolve()\n"
-        "        return path if path.parent == self._skills_dir.resolve() else None\n"
+        "        path = (self._assets_dir / f'{name}.toml').resolve()\n"
+        "        return path if path.parent == self._assets_dir.resolve() else None\n"
         "    def _load(self, name):\n"
-        "        path = self._skill_path(name)\n"
+        "        path = self._asset_path(name)\n"
         "        return path.read_text() if path else None\n",
         encoding="utf-8",
     )
@@ -328,8 +328,8 @@ def test_security_io_redirect_and_log_rules_detect_and_clear(tmp_path: Path) -> 
     ts_file.write_text(
         "export async function readSource(url: string, headers: Record<string, string>) {\n"
         "  const sent = { ...headers }\n"
-        "  const res = await marketFetch(url, { signal, headers: sent })\n"
-        "  console.log('wsOptions', options.wsOptions)\n"
+        "  const res = await fetchJson(url, { signal, headers: sent })\n"
+        "  console.log('transport', options.headers)\n"
         "  return res\n"
         "}\n",
         encoding="utf-8",
@@ -357,8 +357,8 @@ def test_security_io_redirect_and_log_rules_detect_and_clear(tmp_path: Path) -> 
     ts_file.write_text(
         "export async function readSource(url: string, headers: Record<string, string>) {\n"
         "  const sent = { ...headers }\n"
-        "  const res = await marketFetch(url, { signal, headers: sent, redirect: 'manual' })\n"
-        "  console.log('wsOptions', redactConnectOptionsForLogging(options))\n"
+        "  const res = await fetchJson(url, { signal, headers: sent, redirect: 'manual' })\n"
+        "  console.log('transport', redactConnectionOptions(options))\n"
         "  return res\n"
         "}\n",
         encoding="utf-8",
@@ -372,12 +372,13 @@ def test_security_io_redirect_and_log_rules_detect_and_clear(tmp_path: Path) -> 
 def test_security_io_ts_partial_redaction_spread(tmp_path: Path) -> None:
     logger = tmp_path / "logger.ts"
     logger.write_text(
-        "export function redactConnectOptionsForLogging(options: any): any {\n"
+        "function redactHeaders(headers: Record<string, unknown>) {\n"
+        "  return Object.fromEntries(Object.keys(headers).map(name => [name, '[REDACTED]']))\n"
+        "}\n"
+        "export function redactConnectionOptionsForLogging(options: any): any {\n"
         "  return {\n"
         "    ...options,\n"
-        "    ...(options.headers\n"
-        "      ? { headers: Object.fromEntries(Object.keys(options.headers).map(name => [name, '[REDACTED]'])) }\n"
-        "      : {}),\n"
+        "    ...(options.headers ? { headers: redactHeaders(options.headers) } : {}),\n"
         "  }\n"
         "}\n",
         encoding="utf-8",
@@ -386,15 +387,19 @@ def test_security_io_ts_partial_redaction_spread(tmp_path: Path) -> None:
     assert "partial-redaction-spread" in rules
 
     logger.write_text(
-        "function redactHeadersForLogging(headers: Record<string, unknown>) {\n"
+        "type ConnectionOptions = {\n"
+        "  headers?: Record<string, string>;\n"
+        "  transport?: { headers?: Record<string, string> };\n"
+        "}\n"
+        "function redactHeaders(headers: Record<string, unknown>) {\n"
         "  return Object.fromEntries(Object.keys(headers).map(name => [name, '[REDACTED]']))\n"
         "}\n"
-        "export function redactConnectOptionsForLogging(options: any): any {\n"
+        "export function redactConnectionOptionsForLogging(options: ConnectionOptions): any {\n"
         "  return {\n"
         "    ...options,\n"
-        "    ...(options.headers ? { headers: redactHeadersForLogging(options.headers) } : {}),\n"
-        "    ...(options.wsOptions?.headers\n"
-        "      ? { wsOptions: { ...options.wsOptions, headers: redactHeadersForLogging(options.wsOptions.headers) } }\n"
+        "    ...(options.headers ? { headers: redactHeaders(options.headers) } : {}),\n"
+        "    ...(options.transport?.headers\n"
+        "      ? { transport: { ...options.transport, headers: redactHeaders(options.transport.headers) } }\n"
         "      : {}),\n"
         "  }\n"
         "}\n",

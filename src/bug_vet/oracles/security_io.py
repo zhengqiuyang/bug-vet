@@ -18,14 +18,14 @@ from bug_vet.paths import ensure_run
 
 PATH_VALIDATOR_NAME_RE = re.compile(
     r"(?:safe|validate|sanitize|resolve|check|normalize|clean)[a-z0-9_]*"
-    r"(?:path|file|dir|skill)|(?:path|file|dir|skill)[a-z0-9_]*"
+    r"(?:path|file|dir)|(?:path|file|dir)[a-z0-9_]*"
     r"(?:safe|validate|sanitize|resolve|check)",
     re.IGNORECASE,
 )
 USER_CONTROLLED_PARAMS = frozenset(
     {"name", "filename", "file_name", "filepath", "path", "key", "slug", "stem", "username", "user_id"}
 )
-BASE_DIR_TOKENS = ("dir", "root", "base", "folder", "skills", "home")
+BASE_DIR_TOKENS = ("dir", "root", "base", "folder", "home")
 PATH_OPERATION_PREFIXES = (
     "_create",
     "_load",
@@ -215,7 +215,7 @@ def _scan_unsanitized_path_join(rel: str, tree: ast.Module) -> list[Candidate]:
             if any(token in callee for token in ("validate", "safe", "confine", "sanitize")):
                 validated = True
                 break
-            if "path" in callee and any(token in callee for token in ("skill", "resolve", "confine")):
+            if "path" in callee and any(token in callee for token in ("resolve", "confine")):
                 validated = True
                 break
         if validated:
@@ -305,7 +305,7 @@ def _scan_redirect_header_leak(rel: str, tree: ast.Module) -> list[Candidate]:
 
 
 _TS_FETCH_WITH_HEADERS_RE = re.compile(
-    r"(?P<fetch>(?<![\w$])(?:marketFetch|fetch|httpFetch|request)\s*\(\s*[^,;\n]{1,200}?,\s*\{"
+    r"(?P<fetch>(?<![\w$])(?:[A-Za-z_$][\w$]*[Ff]etch[\w$]*|[Ff]etch[\w$]*|request)\s*\(\s*[^,;\n]{1,200}?,\s*\{"
     r"(?P<opts>[^{};]{0,600}?headers\s*:[^{};]{0,400}?)\}\s*\))",
     re.DOTALL,
 )
@@ -319,25 +319,46 @@ _TS_LOG_RE = re.compile(
     r"\s*\((?P<args>[^\n;]{0,400})\)",
     re.IGNORECASE,
 )
-_TS_SENSITIVE_ARG_RE = re.compile(r"headers|wsOptions|authorization|cookie|password|secret", re.IGNORECASE)
+_TS_SENSITIVE_ARG_RE = re.compile(r"headers|authorization|cookie|password|secret", re.IGNORECASE)
 _TS_REDACT_ARG_RE = re.compile(r"redact|sanitize|mask|\[REDACTED\]|\*\*\*", re.IGNORECASE)
 _TS_REDACT_FN_RE = re.compile(r"\b(?:function|const|let|var)\s+([A-Za-z_$][\w$]*)\b")
 
 
+_TS_SPREAD_RE = re.compile(r"\.\.\.\s*([A-Za-z_$][\w$]*)")
+_TS_OBJECT_TYPE_PROP_RE = re.compile(r"\b([A-Za-z_$][\w$]*)\??\s*:\s*\{")
+
+
 def _scan_ts_partial_redaction(rel: str, source: str) -> list[Candidate]:
-    """Rule S3b: a redaction helper spreads the options object but redacts one nested field only."""
+    """Rule S3b: a redaction helper spreads an options object but never inspects nested holders.
+
+    Generic structural test: the helper redacts a flat ``headers`` field and
+    spreads the rest. If its parameter type declares nested object-typed
+    properties, every one of them must be referenced (and therefore redacted);
+    with no nested property it is still a spread-based redactor whose future
+    nested credential holder would leak.
+    """
     candidates: list[Candidate] = []
     for match in _TS_REDACT_FN_RE.finditer(source):
         name = match.group(1)
         if not any(token in name.lower() for token in ("redact", "sanitize", "mask")):
             continue
-        window = source[match.start() : match.start() + 2500]
+        window = source[match.start() : match.start() + 3000]
         if "..." not in window or "headers" not in window.lower():
-            continue
-        if re.search(r"wsOptions|cookie|authorization", window, re.IGNORECASE):
             continue
         if "REDACTED" not in window and "***" not in window:
             continue
+        spread = _TS_SPREAD_RE.search(window)
+        spread_param = spread.group(1) if spread else "options"
+        nested = set(_TS_OBJECT_TYPE_PROP_RE.findall(window))
+        referenced = {
+            prop
+            for prop in nested
+            if re.search(rf"\b{re.escape(spread_param)}\s*\.\s*{re.escape(prop)}\b", window)
+        }
+        if nested and referenced == nested:
+            continue
+        unhandled = sorted(nested - referenced)
+        suffix = f" (unhandled nested holder: {', '.join(unhandled)})" if unhandled else ""
         line = source.count("\n", 0, match.start()) + 1
         candidates.append(
             Candidate(
@@ -347,8 +368,8 @@ def _scan_ts_partial_redaction(rel: str, source: str) -> list[Candidate]:
                 line=line,
                 symbol=match.group(1),
                 detail=(
-                    f"{match.group(1)} spreads the options object and redacts only one field; "
-                    "nested credential holders (e.g. wsOptions.headers) pass through to logs"
+                    f"{match.group(1)} spreads the options object and redacts top-level headers only; "
+                    f"nested credential holders pass through to logs{suffix}"
                 ),
                 confidence="medium",
                 evidence={"rule": "partial-redaction-spread"},
@@ -479,7 +500,7 @@ def _scan_credential_logging(rel: str, tree: ast.Module) -> list[Candidate]:
         text = ast.unparse(node).lower()
         if any(token in text for token in REDACTION_TOKENS):
             continue
-        sensitive = "headers" in text or "wsoptions" in text or any(token in text for token in SENSITIVE_LOG_TOKENS)
+        sensitive = "headers" in text or any(token in text for token in SENSITIVE_LOG_TOKENS)
         if not sensitive:
             continue
         candidates.append(

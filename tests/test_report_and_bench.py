@@ -167,6 +167,63 @@ def test_contractbench_materialize_and_eval_on_synthetic_git_repo(tmp_path: Path
     assert "HIT" in out_md.read_text(encoding="utf-8")
 
 
+def test_bench_negative_control_requires_falsified_without_target_hits(monkeypatch, tmp_path: Path) -> None:
+    cases = [
+        {
+            "id": name,
+            "repo": "repo",
+            "fix_ref": "a",
+            "target": {"files": ["x.py"]},
+            "expect": "falsified",
+        }
+        for name in ("neg-cleared", "neg-target-hit", "neg-not-filtered")
+    ]
+    cases_path = tmp_path / "cases.json"
+    cases_path.write_text(json.dumps(cases), encoding="utf-8")
+
+    def fake_evaluate(case, cache_dir=None, repos_root=None):
+        metrics = {
+            "neg-cleared": (1, 0),
+            "neg-target-hit": (1, 2),
+            "neg-not-filtered": (0, 0),
+        }
+        falsified, target_hits = metrics[case["id"]]
+        return {
+            "id": case["id"],
+            "repo": "repo",
+            "fix_ref": "a",
+            "parent_ref": "a",
+            "why": "",
+            "status": "evaluated",
+            "expect": "falsified",
+            "pre_fix": {
+                "total_candidates": 0,
+                "falsified_filtered": falsified,
+                "target_hits": target_hits,
+                "has_structural_hit": False,
+                "rank_of_first_hit": None,
+                "recall_at_5": False,
+                "firing_oracles": [],
+                "top_hit": None,
+            },
+            "post_fix": {
+                "total_candidates": 0,
+                "falsified_filtered": 0,
+                "cleared_signatures": 0,
+                "remaining_signatures": 0,
+                "same_rule_hits": 0,
+                "cleared": False,
+                "fully_cleared": False,
+            },
+        }
+
+    monkeypatch.setattr(bench, "evaluate_case", fake_evaluate)
+    res = bench.run_benchmark(cases_path, cache_dir=tmp_path / "cache")
+    assert res["summary"]["negative_control_count"] == 3
+    assert res["summary"]["negative_control_cleared"] == 1
+    assert res["summary"]["total_falsified_filtered"] == 2
+
+
 def test_bench_skips_missing_repo_and_resolves_slug(tmp_path: Path) -> None:
     cases_path = tmp_path / "cases.json"
     cases_path.write_text(
